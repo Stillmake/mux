@@ -152,7 +152,7 @@ Pair with [skimd](https://github.com/lunemis/skimd) to review AI-generated markd
 | `r` | Rename session |
 | `x` | Delete session (with confirmation) |
 | `/` | Filter sessions by name or path |
-| `s` | Cycle sort order (activity / created ↑ / created ↓) |
+| `s` | Cycle sort order (name / activity / created ↑ / created ↓) |
 | `Esc` | Clear filter / cancel |
 | `q` | Quit |
 

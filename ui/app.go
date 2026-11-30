@@ -45,23 +45,26 @@ const (
 type sortMode int
 
 const (
-	sortActivity sortMode = iota
+	sortAlpha sortMode = iota
+	sortActivity
 	sortCreatedAsc
 	sortCreatedDesc
 )
 
 func (s sortMode) next() sortMode {
-	return (s + 1) % 3
+	return (s + 1) % 4
 }
 
 func (s sortMode) label() string {
 	switch s {
+	case sortActivity:
+		return "activity"
 	case sortCreatedAsc:
 		return "created ↑"
 	case sortCreatedDesc:
 		return "created ↓"
 	default:
-		return "activity"
+		return "name"
 	}
 }
 
@@ -667,6 +670,13 @@ func mergeSessionOrder(existing, incoming []tmux.Session) []tmux.Session {
 func sortSessions(sessions []tmux.Session, mode sortMode) {
 	sort.Slice(sessions, func(i, j int) bool {
 		switch mode {
+		case sortActivity:
+			if sessions[i].Attached != sessions[j].Attached {
+				return sessions[i].Attached
+			}
+			if !sessions[i].Activity.Equal(sessions[j].Activity) {
+				return sessions[i].Activity.After(sessions[j].Activity)
+			}
 		case sortCreatedAsc:
 			if !sessions[i].Created.Equal(sessions[j].Created) {
 				return sessions[i].Created.Before(sessions[j].Created)
@@ -676,11 +686,10 @@ func sortSessions(sessions []tmux.Session, mode sortMode) {
 				return sessions[i].Created.After(sessions[j].Created)
 			}
 		default:
-			if sessions[i].Attached != sessions[j].Attached {
-				return sessions[i].Attached
-			}
-			if !sessions[i].Activity.Equal(sessions[j].Activity) {
-				return sessions[i].Activity.After(sessions[j].Activity)
+			li := strings.ToLower(sessions[i].Name)
+			lj := strings.ToLower(sessions[j].Name)
+			if li != lj {
+				return li < lj
 			}
 		}
 		return sessions[i].Name < sessions[j].Name

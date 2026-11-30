@@ -204,6 +204,12 @@ func TestSortSessions(t *testing.T) {
 	}
 
 	s := makeSessions()
+	sortSessions(s, sortAlpha)
+	if got := []string{s[0].Name, s[1].Name, s[2].Name}; strings.Join(got, ",") != "mid,new,old" {
+		t.Errorf("sortAlpha = %v, want [mid new old]", got)
+	}
+
+	s = makeSessions()
 	sortSessions(s, sortActivity)
 	if got := []string{s[0].Name, s[1].Name, s[2].Name}; strings.Join(got, ",") != "old,mid,new" {
 		t.Errorf("sortActivity = %v, want [old mid new]", got)
