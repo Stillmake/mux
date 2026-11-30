@@ -24,6 +24,12 @@ var (
 				Foreground(lipgloss.Color("#9CA3AF"))
 	rowNormalSubStyle = lipgloss.NewStyle().
 				Foreground(colorMuted)
+	rowSelectedDeadStyle = lipgloss.NewStyle().
+				Bold(true).
+				Foreground(colorDanger).
+				Background(colorSelected)
+	rowNormalDeadStyle = lipgloss.NewStyle().
+				Foreground(colorDanger)
 )
 
 // renderSessionList renders the session list where each session occupies two
@@ -115,7 +121,7 @@ func formatSessionRows(s tmux.Session, selected bool, width int) []string {
 		gap = 0
 	}
 
-	subRow := padOrTruncate(formatSessionMeta(s, width), width)
+	subStyled := renderSessionMeta(s, selected, width)
 
 	if selected {
 		var topStyled string
@@ -130,7 +136,7 @@ func formatSessionRows(s tmux.Session, selected bool, width int) []string {
 		} else {
 			topStyled = rowSelectedTopStyle.Render(leftPlain + strings.Repeat(" ", gap) + rightPlain)
 		}
-		return []string{topStyled, rowSelectedSubStyle.Render(subRow)}
+		return []string{topStyled, subStyled}
 	}
 
 	var topStyled string
@@ -142,16 +148,25 @@ func formatSessionRows(s tmux.Session, selected bool, width int) []string {
 	} else {
 		topStyled = rowNormalTopStyle.Render(leftPlain + strings.Repeat(" ", gap) + rightPlain)
 	}
-	return []string{topStyled, rowNormalSubStyle.Render(subRow)}
+	return []string{topStyled, subStyled}
 }
 
-// formatSessionMeta builds the second line of a session item: indented working
-// directory and git branch, reserving space so the branch isn't clipped by long paths.
-func formatSessionMeta(s tmux.Session, width int) string {
+// renderSessionMeta renders the second line of a session item: indented working
+// directory, git branch, and an optional [dead] tag when the pane has exited.
+func renderSessionMeta(s tmux.Session, selected bool, width int) string {
 	const indent = "  "
+	const deadTag = "[dead]"
+
+	subStyle := rowNormalSubStyle
+	deadStyle := rowNormalDeadStyle
+	if selected {
+		subStyle = rowSelectedSubStyle
+		deadStyle = rowSelectedDeadStyle
+	}
+
 	avail := width - len(indent)
 	if avail <= 0 {
-		return ""
+		return subStyle.Render(strings.Repeat(" ", max(0, width)))
 	}
 
 	branchText := ""
@@ -163,27 +178,50 @@ func formatSessionMeta(s tmux.Session, width int) string {
 		branchText = prefix + " " + s.GitBranch
 	}
 
+	reserved := 0
+	if branchText != "" {
+		reserved += ansi.StringWidth(branchText) + 2
+	}
+	if s.PaneDead {
+		reserved += len(deadTag) + 2
+	}
+
 	dirText := ""
 	if s.Directory != "" {
-		dirBudget := avail
-		if branchText != "" {
-			dirBudget = avail - ansi.StringWidth(branchText) - 2
-		}
+		dirBudget := avail - reserved
 		if dirBudget > 4 {
 			dirText = shortenPathTo(s.Directory, dirBudget)
 		}
 	}
 
+	var left string
 	switch {
 	case dirText != "" && branchText != "":
-		return indent + dirText + "  " + branchText
+		left = indent + dirText + "  " + branchText
 	case dirText != "":
-		return indent + dirText
+		left = indent + dirText
 	case branchText != "":
-		return indent + branchText
-	default:
-		return ""
+		left = indent + branchText
 	}
+
+	if !s.PaneDead {
+		return subStyle.Render(padOrTruncate(left, width))
+	}
+
+	prefix := indent
+	if left != "" {
+		prefix = left + "  "
+	}
+	prefixWidth := ansi.StringWidth(prefix)
+	if prefixWidth+len(deadTag) > width {
+		prefix = padOrTruncate(prefix, max(0, width-len(deadTag)))
+		prefixWidth = ansi.StringWidth(prefix)
+	}
+	trailing := width - prefixWidth - len(deadTag)
+	if trailing < 0 {
+		trailing = 0
+	}
+	return subStyle.Render(prefix) + deadStyle.Render(deadTag) + subStyle.Render(strings.Repeat(" ", trailing))
 }
 
 func shortenPathTo(path string, maxWidth int) string {

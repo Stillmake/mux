@@ -137,6 +137,13 @@ func TestSessionRowTwoLines(t *testing.T) {
 	if !strings.Contains(lines[2], "/tmp/my-project") || !strings.Contains(lines[2], "feat/two-line") {
 		t.Errorf("line 2 should contain directory and git branch, got %q", lines[2])
 	}
+
+	sessions[0].PaneDead = true
+	deadOut := renderSessionList(sessions, 0, "", 60, 6)
+	deadLines := strings.Split(deadOut, "\n")
+	if !strings.Contains(deadLines[2], "[dead]") {
+		t.Errorf("line 2 should contain [dead] when PaneDead is true, got %q", deadLines[2])
+	}
 }
 
 func TestApplyFilter_PreservesSelectionAcrossReorder(t *testing.T) {

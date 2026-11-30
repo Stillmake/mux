@@ -8,7 +8,7 @@ import (
 	"time"
 )
 
-const listFormat = "#{session_name}|#{session_windows}|#{session_created}|#{session_attached}|#{pane_current_path}|#{session_activity}|#{pane_current_command}|#{pane_pid}"
+const listFormat = "#{session_name}|#{session_windows}|#{session_created}|#{session_attached}|#{pane_current_path}|#{session_activity}|#{pane_current_command}|#{pane_pid}|#{pane_dead}"
 
 // ListSessions returns all tmux sessions sorted by attached status and recent activity.
 func ListSessions() ([]Session, error) {
@@ -80,7 +80,7 @@ func ListSessionsExcludingClientFunc(getClientPID func() int64) ([]Session, erro
 }
 
 func parseLine(line string) (Session, error) {
-	parts := strings.SplitN(line, "|", 8)
+	parts := strings.SplitN(line, "|", 9)
 	if len(parts) < 8 {
 		return Session{}, fmt.Errorf("unexpected format: %s", line)
 	}
@@ -90,6 +90,7 @@ func parseLine(line string) (Session, error) {
 	attached, _ := strconv.Atoi(parts[3])
 	activityUnix, _ := strconv.ParseInt(parts[5], 10, 64)
 	panePID, _ := strconv.Atoi(parts[7])
+	paneDead := len(parts) >= 9 && parts[8] == "1"
 
 	activeCommand := resolveCommand(panePID, parts[6])
 	gitInfo := LookupGitInfo(parts[4])
@@ -104,6 +105,7 @@ func parseLine(line string) (Session, error) {
 		Directory:     parts[4],
 		ActiveCommand: activeCommand,
 		PanePID:       panePID,
+		PaneDead:      paneDead,
 		GitBranch:     gitInfo.Branch,
 		IsWorktree:    gitInfo.IsWorktree,
 	}, nil

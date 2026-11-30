@@ -71,10 +71,19 @@ for target in darwin/arm64 darwin/amd64 linux/arm64 linux/amd64; do
   if [ "$os" = darwin ]; then
     codesign --force --sign "$SIGNING_IDENTITY" --options runtime --timestamp "$WORK/$name/mux"
     codesign --verify --strict --verbose=2 "$WORK/$name/mux"
-    ditto -c -k --keepParent "$WORK/$name" "$WORK/notary.zip"
-    asc notarization submit --file "$WORK/notary.zip" --wait
-    rm "$WORK/notary.zip"
   fi
+done
+
+# Submit both signed macOS binaries together; keep the distribution archives separate.
+mkdir -p "$WORK/notary/arm64" "$WORK/notary/amd64"
+cp "$WORK/mux_${VERSION}_darwin_arm64/mux" "$WORK/notary/arm64/mux"
+cp "$WORK/mux_${VERSION}_darwin_amd64/mux" "$WORK/notary/amd64/mux"
+ditto -c -k --keepParent "$WORK/notary" "$WORK/notary.zip"
+asc notarization submit --file "$WORK/notary.zip" --wait
+
+for target in darwin/arm64 darwin/amd64 linux/arm64 linux/amd64; do
+  os=${target%/*}; arch=${target#*/}
+  name="mux_${VERSION}_${os}_${arch}"
   COPYFILE_DISABLE=1 tar -C "$WORK/$name" -czf "$WORK/dist/$name.tar.gz" .
 done
 (cd "$WORK/dist" && shasum -a 256 *.tar.gz > checksums.txt)

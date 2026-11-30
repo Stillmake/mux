@@ -15,6 +15,7 @@ type Session struct {
 	Directory     string
 	ActiveCommand string
 	PanePID       int
+	PaneDead      bool   // true if the active pane has exited (remain-on-exit)
 	GitBranch     string // current git branch, empty if not a git repo
 	IsWorktree    bool   // true if Directory is a linked git worktree
 }

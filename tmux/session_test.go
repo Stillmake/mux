@@ -55,6 +55,15 @@ func TestParseLine(t *testing.T) {
 				}
 			},
 		},
+		{
+			name: "dead pane flag parsed",
+			line: "dead-sess|1|" + itoa(now) + "|0|/tmp|" + itoa(now) + "|bash|123|1",
+			check: func(t *testing.T, s Session) {
+				if !s.PaneDead {
+					t.Error("PaneDead = false, want true")
+				}
+			},
+		},
 	}
 
 	for _, tt := range tests {
