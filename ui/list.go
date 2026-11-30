@@ -5,22 +5,34 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Stillmake/mux/tmux"
 	"github.com/charmbracelet/lipgloss"
-	"github.com/lunemis/mux/tmux"
+	"github.com/charmbracelet/x/ansi"
 )
 
-const (
-	indentWindow = 2
-	indentPane   = 4
+const sessionRowHeight = 2
+
+var (
+	rowSelectedTopStyle = lipgloss.NewStyle().
+				Bold(true).
+				Foreground(colorCursor).
+				Background(colorSelected)
+	rowSelectedSubStyle = lipgloss.NewStyle().
+				Foreground(lipgloss.Color("#C4B5FD")).
+				Background(colorSelected)
+	rowNormalTopStyle = lipgloss.NewStyle().
+				Foreground(lipgloss.Color("#9CA3AF"))
+	rowNormalSubStyle = lipgloss.NewStyle().
+				Foreground(colorMuted)
 )
 
-// renderListView renders the flattened tree (sessions + expanded windows + panes).
-// Items must already be flattened by the caller via flatten().
-func renderListView(items []listItem, cursor int, filter string, t *treeState, width, height int) string {
+// renderSessionList renders the session list where each session occupies two
+// lines: name/age/AI badge on top, working directory and git branch below.
+func renderSessionList(sessions []tmux.Session, cursor int, filter string, width, height int) string {
 	innerWidth := width - 2 // border chars
 	innerHeight := height - 2
 
-	if len(items) == 0 {
+	if len(sessions) == 0 {
 		msg := "No tmux sessions found"
 		if filter != "" {
 			msg = fmt.Sprintf("No match: \"%s\"", filter)
@@ -38,160 +50,157 @@ func renderListView(items []listItem, cursor int, filter string, t *treeState, w
 		return drawBorder(content, width, innerHeight)
 	}
 
-	offset := 0
-	if cursor >= innerHeight {
-		offset = cursor - innerHeight + 1
+	if cursor < 0 {
+		cursor = 0
+	} else if cursor >= len(sessions) {
+		cursor = len(sessions) - 1
 	}
 
-	lines := make([]string, innerHeight)
-	for i := 0; i < innerHeight; i++ {
-		idx := i + offset
-		if idx < len(items) {
-			lines[i] = formatItemRow(items[idx], idx == cursor, innerWidth, t)
-		} else {
-			lines[i] = strings.Repeat(" ", innerWidth)
+	visibleSessions := innerHeight / sessionRowHeight
+	if visibleSessions < 1 {
+		visibleSessions = 1
+	}
+	startIdx := 0
+	if cursor >= visibleSessions {
+		startIdx = cursor - visibleSessions + 1
+	}
+
+	lines := make([]string, 0, innerHeight)
+	for idx := startIdx; idx < len(sessions) && len(lines) < innerHeight; idx++ {
+		for _, l := range formatSessionRows(sessions[idx], idx == cursor, innerWidth) {
+			if len(lines) >= innerHeight {
+				break
+			}
+			lines = append(lines, l)
 		}
+	}
+	for len(lines) < innerHeight {
+		lines = append(lines, strings.Repeat(" ", innerWidth))
 	}
 
 	content := strings.Join(lines, "\n")
 	return drawBorder(content, width, innerHeight)
 }
 
-// renderSessionList preserves the legacy session-only renderer for tests and
-// callers that don't need tree expansion. It wraps each session in a listItem
-// and delegates to renderListView with an empty tree state.
-func renderSessionList(sessions []tmux.Session, cursor int, filter string, width, height int) string {
-	items := make([]listItem, len(sessions))
-	for i := range sessions {
-		items[i] = listItem{kind: itemSession, session: &sessions[i]}
-	}
-	state := newTreeState()
-	return renderListView(items, cursor, filter, &state, width, height)
-}
-
-func formatItemRow(it listItem, selected bool, width int, t *treeState) string {
-	switch it.kind {
-	case itemWindow:
-		expanded := t.isWindowExpanded(it.session.Name, it.window.Index)
-		return formatWindowRow(it.window, expanded, selected, width)
-	case itemPane:
-		return formatPaneRow(it.pane, selected, width)
-	default:
-		expanded := t.isSessionExpanded(it.session.Name)
-		return formatSessionRow(*it.session, expanded, selected, width)
-	}
-}
-
-func formatSessionRow(s tmux.Session, expanded, selected bool, width int) string {
-	chevron := "▶"
-	if expanded {
-		chevron = "▼"
-	}
-
+func formatSessionRows(s tmux.Session, selected bool, width int) []string {
 	status := "○"
 	if s.Attached {
 		status = "*"
 	}
 
-	name := s.Name
-	if len(name) > maxSessionNameDisplay {
-		name = name[:maxSessionNameDisplay-3] + "..."
-	}
-
 	ago := timeAgo(s.Created)
-
 	icon, iconColor := commandIconPlain(s.ActiveCommand)
-	var styledIcon string
+
+	// Right suffix on line 1: optional AI icon + creation age, right-aligned.
+	rightPlain := " " + ago
 	if iconColor != "" {
-		styledIcon = " " + lipgloss.NewStyle().Foreground(lipgloss.Color(iconColor)).Render(icon)
+		rightPlain = " " + icon + " " + ago
+	}
+	rightWidth := ansi.StringWidth(rightPlain)
+
+	// Left prefix on line 1: status marker + session name using all remaining width.
+	prefix := status + " "
+	nameBudget := width - ansi.StringWidth(prefix) - rightWidth
+	name := s.Name
+	if nameBudget > 0 && ansi.StringWidth(name) > nameBudget {
+		if nameBudget > 3 {
+			name = ansi.Truncate(name, nameBudget-3, "") + "..."
+		} else {
+			name = ansi.Truncate(name, nameBudget, "")
+		}
+	}
+	leftPlain := prefix + name
+	gap := width - ansi.StringWidth(leftPlain) - rightWidth
+	if gap < 0 {
+		gap = 0
 	}
 
-	branch := ""
+	subRow := padOrTruncate(formatSessionMeta(s, width), width)
+
+	if selected {
+		var topStyled string
+		if iconColor != "" {
+			iconStyle := lipgloss.NewStyle().
+				Bold(true).
+				Foreground(lipgloss.Color(iconColor)).
+				Background(colorSelected)
+			topStyled = rowSelectedTopStyle.Render(leftPlain+strings.Repeat(" ", gap)+" ") +
+				iconStyle.Render(icon) +
+				rowSelectedTopStyle.Render(" "+ago)
+		} else {
+			topStyled = rowSelectedTopStyle.Render(leftPlain + strings.Repeat(" ", gap) + rightPlain)
+		}
+		return []string{topStyled, rowSelectedSubStyle.Render(subRow)}
+	}
+
+	var topStyled string
+	if iconColor != "" {
+		iconStyle := lipgloss.NewStyle().Foreground(lipgloss.Color(iconColor))
+		topStyled = rowNormalTopStyle.Render(leftPlain+strings.Repeat(" ", gap)+" ") +
+			iconStyle.Render(icon) +
+			rowNormalTopStyle.Render(" "+ago)
+	} else {
+		topStyled = rowNormalTopStyle.Render(leftPlain + strings.Repeat(" ", gap) + rightPlain)
+	}
+	return []string{topStyled, rowNormalSubStyle.Render(subRow)}
+}
+
+// formatSessionMeta builds the second line of a session item: indented working
+// directory and git branch, reserving space so the branch isn't clipped by long paths.
+func formatSessionMeta(s tmux.Session, width int) string {
+	const indent = "  "
+	avail := width - len(indent)
+	if avail <= 0 {
+		return ""
+	}
+
+	branchText := ""
 	if s.GitBranch != "" {
-		branch = " " + s.GitBranch
+		prefix := "⌥"
+		if s.IsWorktree {
+			prefix = "⌥⌥"
+		}
+		branchText = prefix + " " + s.GitBranch
 	}
 
-	text := fmt.Sprintf("%s %s %-18s %s", chevron, status, name, ago)
-	text += styledIcon + branch
-	extraWidth := 0
-	if iconColor != "" {
-		extraWidth = 1
-	}
-	row := padOrTruncate(text, width-extraWidth)
-
-	if selected {
-		return lipgloss.NewStyle().
-			Bold(true).
-			Foreground(colorCursor).
-			Background(colorSelected).
-			Render(row)
+	dirText := ""
+	if s.Directory != "" {
+		dirBudget := avail
+		if branchText != "" {
+			dirBudget = avail - ansi.StringWidth(branchText) - 2
+		}
+		if dirBudget > 4 {
+			dirText = shortenPathTo(s.Directory, dirBudget)
+		}
 	}
 
-	return lipgloss.NewStyle().
-		Foreground(lipgloss.Color("#9CA3AF")).
-		Render(row)
+	switch {
+	case dirText != "" && branchText != "":
+		return indent + dirText + "  " + branchText
+	case dirText != "":
+		return indent + dirText
+	case branchText != "":
+		return indent + branchText
+	default:
+		return ""
+	}
 }
 
-func formatWindowRow(w *tmux.Window, expanded, selected bool, width int) string {
-	chevron := "▶"
-	if expanded {
-		chevron = "▼"
+func shortenPathTo(path string, maxWidth int) string {
+	if cachedHomeDir != "" && strings.HasPrefix(path, cachedHomeDir) {
+		path = "~" + path[len(cachedHomeDir):]
 	}
-	marker := " "
-	if w.Active {
-		marker = "*"
+	if maxWidth > 3 && len(path) > maxWidth {
+		return "..." + path[len(path)-maxWidth+3:]
 	}
-
-	name := w.Name
-	if len(name) > maxSessionNameDisplay {
-		name = name[:maxSessionNameDisplay-3] + "..."
-	}
-
-	text := fmt.Sprintf("%s%s %s %d:%s", strings.Repeat(" ", indentWindow), chevron, marker, w.Index, name)
-	row := padOrTruncate(text, width)
-
-	if selected {
-		return lipgloss.NewStyle().
-			Bold(true).
-			Foreground(colorCursor).
-			Background(colorSelected).
-			Render(row)
-	}
-	return lipgloss.NewStyle().
-		Foreground(lipgloss.Color("#9CA3AF")).
-		Render(row)
+	return path
 }
 
-func formatPaneRow(p *tmux.Pane, selected bool, width int) string {
-	marker := " "
-	if p.Active {
-		marker = "*"
-	}
-	cmd := p.Command
-	if len(cmd) > maxSessionNameDisplay {
-		cmd = cmd[:maxSessionNameDisplay-3] + "..."
-	}
-
-	text := fmt.Sprintf("%s%s %d %s", strings.Repeat(" ", indentPane), marker, p.Index, cmd)
-	row := padOrTruncate(text, width)
-
-	if selected {
-		return lipgloss.NewStyle().
-			Bold(true).
-			Foreground(colorCursor).
-			Background(colorSelected).
-			Render(row)
-	}
-	return lipgloss.NewStyle().
-		Foreground(lipgloss.Color("#6B7280")).
-		Render(row)
-}
-
-// commandIconPlain returns the raw icon and its color for known AI CLIs.
+// commandIconPlain returns the display name and color for known AI CLIs.
 // Returns empty strings for non-AI commands.
-func commandIconPlain(cmd string) (icon string, color string) {
+func commandIconPlain(cmd string) (label string, color string) {
 	if tool, ok := tmux.LookupAITool(cmd); ok {
-		return tool.Icon, tool.Color
+		return tool.Name, tool.Color
 	}
 	return "", ""
 }

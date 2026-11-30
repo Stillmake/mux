@@ -7,8 +7,8 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/spf13/cobra"
 
-	"github.com/lunemis/mux/tmux"
-	"github.com/lunemis/mux/ui"
+	"github.com/Stillmake/mux/tmux"
+	"github.com/Stillmake/mux/ui"
 )
 
 var version = "dev"
@@ -72,7 +72,7 @@ func runStatus() error {
 		if !ok {
 			continue
 		}
-		parts = append(parts, tool.Icon)
+		parts = append(parts, tool.Name)
 	}
 
 	if len(parts) == 0 {
@@ -95,16 +95,20 @@ func joinWith(parts []string, sep string) string {
 }
 
 func runTUI(cmd *cobra.Command, args []string) error {
-	p := tea.NewProgram(ui.NewModel(), tea.WithAltScreen())
+	model := ui.NewModel()
+	// Enable mouse cell motion so terminals and tmux send MouseMsg (ignored)
+	// instead of translating scroll wheel events into Up/Down arrow keys in alt screen.
+	p := tea.NewProgram(model, tea.WithAltScreen(), tea.WithMouseCellMotion())
 
 	result, err := p.Run()
+	model.Close()
 	if err != nil {
 		return fmt.Errorf("TUI error: %w", err)
 	}
 
 	if m, ok := result.(ui.Model); ok {
 		if name := m.AttachName(); name != "" {
-			if err := ui.AttachToSession(name, m.AttachWindowIndex(), m.AttachPaneIndex()); err != nil {
+			if err := ui.AttachToSession(name); err != nil {
 				return fmt.Errorf("failed to attach: %w", err)
 			}
 		}

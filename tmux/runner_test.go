@@ -83,6 +83,75 @@ func TestListSessionsWithMock(t *testing.T) {
 	})
 }
 
+func TestListSessionsExcludingClient(t *testing.T) {
+	t.Run("sole control client marks session detached", func(t *testing.T) {
+		withMock(t, func(m *mockRunner) {
+			now := time.Now().Unix()
+			// monitored session has attached=1 (only our control client), more recent activity
+			line1 := fmt.Sprintf("monitored|1|%d|1|/tmp/mon|%d|bash|100", now-3600, now-10)
+			// real session has attached=1 (real user), older activity
+			line2 := fmt.Sprintf("real|1|%d|1|/tmp/real|%d|zsh|200", now-3600, now-60)
+
+			m.OnOutput([]byte(line1+"\n"+line2), nil, "tmux", "list-sessions", "-F", listFormat)
+			m.OnOutput([]byte("999|monitored\n123|real\n"), nil, "tmux", "list-clients", "-F", "#{client_pid}|#{session_name}")
+			m.OnOutput(nil, fmt.Errorf("no children"), "pgrep", "-P", "100")
+			m.OnOutput(nil, fmt.Errorf("no children"), "pgrep", "-P", "200")
+
+			sessions, err := ListSessionsExcludingClient(999)
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if len(sessions) != 2 {
+				t.Fatalf("expected 2 sessions, got %d", len(sessions))
+			}
+			if sessions[0].Name != "real" || !sessions[0].Attached {
+				t.Errorf("expected 'real' attached first, got %+v", sessions[0])
+			}
+			if sessions[1].Name != "monitored" || sessions[1].Attached {
+				t.Errorf("expected 'monitored' detached second, got %+v", sessions[1])
+			}
+		})
+	})
+
+	t.Run("multiple clients keep session attached", func(t *testing.T) {
+		withMock(t, func(m *mockRunner) {
+			now := time.Now().Unix()
+			line := fmt.Sprintf("shared|1|%d|2|/tmp/shared|%d|bash|100", now-3600, now-10)
+
+			m.OnOutput([]byte(line), nil, "tmux", "list-sessions", "-F", listFormat)
+			m.OnOutput([]byte("999|shared\n123|shared\n"), nil, "tmux", "list-clients", "-F", "#{client_pid}|#{session_name}")
+			m.OnOutput(nil, fmt.Errorf("no children"), "pgrep", "-P", "100")
+
+			sessions, err := ListSessionsExcludingClient(999)
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if len(sessions) != 1 || !sessions[0].Attached {
+				t.Errorf("expected 'shared' to remain attached, got %+v", sessions)
+			}
+		})
+	})
+
+	t.Run("list-clients error falls back gracefully", func(t *testing.T) {
+		withMock(t, func(m *mockRunner) {
+			now := time.Now().Unix()
+			line := fmt.Sprintf("dev|1|%d|1|/tmp/dev|%d|bash|100", now-3600, now-10)
+
+			m.OnOutput([]byte(line), nil, "tmux", "list-sessions", "-F", listFormat)
+			m.OnOutput(nil, fmt.Errorf("list-clients failed"), "tmux", "list-clients", "-F", "#{client_pid}|#{session_name}")
+			m.OnOutput(nil, fmt.Errorf("no children"), "pgrep", "-P", "100")
+
+			sessions, err := ListSessionsExcludingClient(999)
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if len(sessions) != 1 || !sessions[0].Attached {
+				t.Errorf("expected fallback attached=true, got %+v", sessions)
+			}
+		})
+	})
+}
+
 func TestResolveCommandWithMock(t *testing.T) {
 	withMock(t, func(m *mockRunner) {
 		// pgrep returns child PIDs

@@ -12,6 +12,18 @@ const listFormat = "#{session_name}|#{session_windows}|#{session_created}|#{sess
 
 // ListSessions returns all tmux sessions sorted by attached status and recent activity.
 func ListSessions() ([]Session, error) {
+	return ListSessionsExcludingClient(0)
+}
+
+// ListSessionsExcludingClient ignores the app's control client when determining attachment.
+func ListSessionsExcludingClient(clientPID int64) ([]Session, error) {
+	return ListSessionsExcludingClientFunc(func() int64 { return clientPID })
+}
+
+// ListSessionsExcludingClientFunc is like ListSessionsExcludingClient, but
+// resolves the control client's PID after list-sessions returns so a newly
+// started control client that attached during list-sessions is never missed.
+func ListSessionsExcludingClientFunc(getClientPID func() int64) ([]Session, error) {
 	out, err := runner.Output("tmux", "list-sessions", "-F", listFormat)
 	if err != nil {
 		// tmux returns error when no server is running
@@ -33,6 +45,28 @@ func ListSessions() ([]Session, error) {
 			continue
 		}
 		sessions = append(sessions, s)
+	}
+
+	var clientPID int64
+	if getClientPID != nil {
+		clientPID = getClientPID()
+	}
+	if clientPID != 0 {
+		clients, err := runner.Output("tmux", "list-clients", "-F", "#{client_pid}|#{session_name}")
+		if err == nil {
+			prefix := strconv.FormatInt(clientPID, 10) + "|"
+			for _, line := range strings.Split(string(clients), "\n") {
+				if strings.HasPrefix(line, prefix) {
+					name := strings.TrimPrefix(line, prefix)
+					for i := range sessions {
+						if sessions[i].Name == name {
+							sessions[i].Attached = sessions[i].attachedCount > 1
+						}
+					}
+					break
+				}
+			}
+		}
 	}
 
 	sort.Slice(sessions, func(i, j int) bool {
@@ -66,6 +100,7 @@ func parseLine(line string) (Session, error) {
 		Created:       time.Unix(createdUnix, 0),
 		Activity:      time.Unix(activityUnix, 0),
 		Attached:      attached > 0,
+		attachedCount: attached,
 		Directory:     parts[4],
 		ActiveCommand: activeCommand,
 		PanePID:       panePID,

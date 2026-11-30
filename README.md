@@ -24,8 +24,8 @@ tmux's built-in `choose-session` shows you a list of names — but which session
 
 ## How mux solves it
 
-### Live preview — every window and pane
-See the actual terminal output of any session *before* you switch. Press `Tab` to expand a session into its windows, expand again to peek into individual panes — preview each one without attaching.
+### Live preview
+See the actual terminal output of any session *before* you switch — preview each session without attaching.
 
 ### AI CLI detection
 `claude`, `codex`, `aider`, `gemini` are automatically detected and highlighted with badges — instantly find the right session.
@@ -48,10 +48,10 @@ Press one key to summon mux on top of whatever you're doing — even mid-convers
 
 ```bash
 # One-line interactive installer (recommended)
-curl -sSL https://raw.githubusercontent.com/lunemis/mux/main/install.sh | bash
+curl -sSL https://raw.githubusercontent.com/Stillmake/mux/main/install.sh | bash
 
 # Or install manually
-brew install lunemis/tap/mux   # or: go install github.com/lunemis/mux/cmd/mux@latest
+brew install stillmake/tap/mux   # or: go install github.com/Stillmake/mux/cmd/mux@latest
 mux                             # launch the session manager
 ```
 
@@ -71,19 +71,19 @@ Now press `Ctrl+b` then `m` anywhere in tmux to open mux.
 The installer guides you through binary installation and keybinding setup:
 
 ```bash
-curl -sSL https://raw.githubusercontent.com/lunemis/mux/main/install.sh | bash
+curl -sSL https://raw.githubusercontent.com/Stillmake/mux/main/install.sh | bash
 ```
 
 ### Homebrew
 
 ```bash
-brew install lunemis/tap/mux
+brew install stillmake/tap/mux
 ```
 
 ### From source
 
 ```bash
-git clone https://github.com/lunemis/mux.git
+git clone https://github.com/Stillmake/mux.git
 cd mux
 make install   # builds and installs to /usr/local/bin
 ```
@@ -91,7 +91,7 @@ make install   # builds and installs to /usr/local/bin
 ### Go install
 
 ```bash
-go install github.com/lunemis/mux/cmd/mux@latest
+go install github.com/Stillmake/mux/cmd/mux@latest
 ```
 
 ## Usage
@@ -102,7 +102,7 @@ Run `mux` to open the session manager. Use `j`/`k` to navigate, `Enter` to attac
 
 ![Screenshot](assets/screenshot.png)
 
-The left panel shows your sessions with AI badges and git branches. The right panel shows a **live preview** of the selected session's terminal output, updated every 500ms.
+The left panel shows your sessions with AI badges and git branches. The right panel shows a **live preview** of the selected session's terminal output, updated in response to pane output.
 
 ### Popup mode (recommended)
 
@@ -147,13 +147,12 @@ Pair with [skimd](https://github.com/lunemis/skimd) to review AI-generated markd
 |---|---|
 | `j` / `k` | Move down / up |
 | `g` / `G` | Jump to first / last |
-| `Tab` / `→` / `l` | Expand session → windows → panes |
-| `Shift+Tab` / `←` / `h` | Collapse one level |
-| `Enter` | Attach (focuses the selected window/pane) |
+| `Enter` | Attach to selected session |
 | `n` | Create new session |
 | `r` | Rename session |
 | `x` | Delete session (with confirmation) |
 | `/` | Filter sessions by name or path |
+| `s` | Cycle sort order (activity / created ↑ / created ↓) |
 | `Esc` | Clear filter / cancel |
 | `q` | Quit |
 
@@ -169,3 +168,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for guidelines.
 ## License
 
 [MIT](LICENSE)
+
+## Releases
+
+Run `scripts/release.sh vMAJOR.MINOR.PATCH` on macOS to sign and notarize the macOS binaries, publish the release, and update `stillmake/homebrew-tap`. The script uses the `sm` asc profile (override with `ASC_PROFILE`) and a Developer ID Application signing identity.

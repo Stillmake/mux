@@ -5,23 +5,25 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"sort"
 	"strings"
 	"syscall"
 	"time"
 
+	"github.com/Stillmake/mux/tmux"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
-	"github.com/lunemis/mux/tmux"
 )
 
 const (
 	// Layout
-	listWidthPercent = 2  // numerator of 5 (40%)
-	listWidthDenom   = 5  // denominator
+	listWidthPercent = 2 // numerator of 5 (40%)
+	listWidthDenom   = 5 // denominator
 	minPanelHeight   = 5
 
 	// Timing
-	refreshInterval = 500 * time.Millisecond
+	refreshInterval   = 500 * time.Millisecond
+	reconcileInterval = 5 * time.Second
 
 	// Display limits
 	maxSessionNameDisplay = 18
@@ -40,28 +42,53 @@ const (
 	modeConfirmKill
 )
 
+type sortMode int
+
+const (
+	sortActivity sortMode = iota
+	sortCreatedAsc
+	sortCreatedDesc
+)
+
+func (s sortMode) next() sortMode {
+	return (s + 1) % 3
+}
+
+func (s sortMode) label() string {
+	switch s {
+	case sortCreatedAsc:
+		return "created ↑"
+	case sortCreatedDesc:
+		return "created ↓"
+	default:
+		return "activity"
+	}
+}
+
 // Model is the top-level Bubble Tea model for the session manager TUI.
 type Model struct {
-	sessions       []tmux.Session
-	filtered       []tmux.Session
-	items          []listItem // flattened tree of (sessions, windows, panes)
-	tree           treeState
-	cursor         int
-	mode           mode
-	width          int
-	height         int
-	err            error
+	monitor          *controlMonitor
+	lastReconcile    time.Time
+	sessions         []tmux.Session
+	filtered         []tmux.Session
+	cursor           int
+	selectedSession  string // name of the currently selected session
+	monitoredSession string // session currently targeted by controlMonitor
+	sortMode         sortMode
+	mode             mode
+	width            int
+	height           int
+	err              error
 	createModel      createModel
 	renameModel      renameModel
 	filterMod        filterModel
 	confirmKillMod   confirmKillModel
 	filterText       string
-	attachTarget     previewKey // set when we want to attach after quitting (zero value = no attach)
-	focusSession     string // session name to focus cursor on after next load
-	previewContent string           // cached capture-pane output
-	previewKey     previewKey       // (session, window, pane) the cache belongs to
-	tokenUsage     *tmux.TokenUsage // cached token usage for current AI session
-	tokenSession   string           // session name the token cache belongs to
+	attachTarget     string            // session name to attach to after quitting
+	focusSession     string            // session name to focus cursor on after next load
+	previews         map[string]string // cached capture-pane output per session
+	tokenUsage       *tmux.TokenUsage  // cached token usage for current AI session
+	tokenSession     string            // session name the token cache belongs to
 }
 
 type tickMsg time.Time
@@ -77,14 +104,22 @@ type sessionsLoadedMsg struct {
 	err      error
 }
 
-func loadSessions() tea.Msg {
-	sessions, err := tmux.ListSessions()
-	return sessionsLoadedMsg{sessions: sessions, err: err}
+func (m Model) loadSessions() tea.Cmd {
+	monitor := m.monitor
+	return func() tea.Msg {
+		sessions, err := tmux.ListSessionsExcludingClientFunc(func() int64 {
+			if monitor != nil {
+				return monitor.pid.Load()
+			}
+			return 0
+		})
+		return sessionsLoadedMsg{sessions: sessions, err: err}
+	}
 }
 
 type previewLoadedMsg struct {
-	key     previewKey
-	content string
+	sessionName string
+	content     string
 }
 
 type tokenUsageLoadedMsg struct {
@@ -92,38 +127,13 @@ type tokenUsageLoadedMsg struct {
 	usage       *tmux.TokenUsage
 }
 
-type windowsLoadedMsg struct {
-	sessionName string
-	windows     []tmux.Window
-}
-
-type panesLoadedMsg struct {
-	sessionName string
-	windowIndex int
-	panes       []tmux.Pane
-}
-
-func loadWindows(sessionName string) tea.Cmd {
+func refreshPreview(sessionName string) tea.Cmd {
 	return func() tea.Msg {
-		windows, _ := tmux.ListWindows(sessionName)
-		return windowsLoadedMsg{sessionName: sessionName, windows: windows}
-	}
-}
-
-func loadPanes(sessionName string, windowIndex int) tea.Cmd {
-	return func() tea.Msg {
-		panes, _ := tmux.ListPanes(sessionName, windowIndex)
-		return panesLoadedMsg{sessionName: sessionName, windowIndex: windowIndex, panes: panes}
-	}
-}
-
-func refreshPreview(key previewKey) tea.Cmd {
-	return func() tea.Msg {
-		content, err := tmux.CapturePaneTarget(key.target())
+		content, err := tmux.CapturePane(sessionName)
 		if err != nil {
 			content = "Error: " + err.Error()
 		}
-		return previewLoadedMsg{key: key, content: content}
+		return previewLoadedMsg{sessionName: sessionName, content: content}
 	}
 }
 
@@ -140,11 +150,41 @@ func loadTokenUsage(sessionName string, panePID int) tea.Cmd {
 
 // NewModel returns a new Model with default settings.
 func NewModel() Model {
-	return Model{tree: newTreeState()}
+	return Model{
+		monitor:       &controlMonitor{},
+		lastReconcile: time.Now(),
+		previews:      make(map[string]string),
+	}
+}
+
+// Close terminates the control client when the TUI exits.
+func (m Model) Close() {
+	if m.monitor != nil {
+		m.monitor.close()
+	}
+}
+
+// syncMonitor switches the control-mode monitor to the currently selected session
+// asynchronously so Bubble Tea's Update loop never blocks on subprocess teardown.
+func (m *Model) syncMonitor() tea.Cmd {
+	if m.monitor == nil {
+		return nil
+	}
+	target := m.currentSessionName()
+	if target == m.monitoredSession {
+		return nil
+	}
+	m.monitoredSession = target
+	seq := m.monitor.nextSeq()
+	monitor := m.monitor
+	return func() tea.Msg {
+		monitor.selectSessionAsync(target, seq)
+		return nil
+	}
 }
 
 func (m Model) Init() tea.Cmd {
-	return tea.Batch(loadSessions, tick())
+	return tea.Batch(m.loadSessions(), tick())
 }
 
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -155,55 +195,69 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	case tickMsg:
-		cmds := []tea.Cmd{loadSessions, tick()}
-		if it := m.currentItem(); it != nil {
-			cmds = append(cmds, refreshPreview(previewKeyForItem(*it)))
-			if tmux.IsAICommand(it.session.ActiveCommand) {
-				cmds = append(cmds, loadTokenUsage(it.session.Name, it.session.PanePID))
+		cmds := []tea.Cmd{tick()}
+		if cmd := m.syncMonitor(); cmd != nil {
+			cmds = append(cmds, cmd)
+		}
+		var events uint32
+		if m.monitor != nil {
+			events = m.monitor.events.Swap(0)
+		}
+		reconcile := time.Since(m.lastReconcile) >= reconcileInterval
+		if reconcile {
+			m.lastReconcile = time.Now()
+		}
+		if reconcile || events&monitorState != 0 {
+			cmds = append(cmds, m.loadSessions())
+		}
+		if s := m.currentSession(); s != nil {
+			if reconcile || events&monitorOutput != 0 {
+				cmds = append(cmds, refreshPreview(s.Name))
 			}
-		}
-		// Refresh windows/panes for expanded subtrees
-		for name := range m.tree.expandedSession {
-			cmds = append(cmds, loadWindows(name))
-		}
-		for sessionName, windows := range m.tree.expandedWindow {
-			for windowIdx := range windows {
-				cmds = append(cmds, loadPanes(sessionName, windowIdx))
+			if reconcile && tmux.IsAICommand(s.ActiveCommand) {
+				cmds = append(cmds, loadTokenUsage(s.Name, s.PanePID))
 			}
 		}
 		return m, tea.Batch(cmds...)
 
 	case sessionsLoadedMsg:
 		m.err = msg.err
-		if msg.sessions != nil {
-			m.sessions = msg.sessions
-			m.tree.pruneCaches(m.sessions)
-			m.applyFilter()
+		if msg.err == nil {
+			if m.sortMode == sortActivity {
+				m.sessions = mergeSessionOrder(m.sessions, msg.sessions)
+			} else {
+				m.sessions = msg.sessions
+				sortSessions(m.sessions, m.sortMode)
+			}
 			if m.focusSession != "" {
-				for i, it := range m.items {
-					if it.kind == itemSession && it.session.Name == m.focusSession {
-						m.cursor = i
-						break
-					}
-				}
+				m.selectedSession = m.focusSession
 				m.focusSession = ""
+			}
+			m.prunePreviews()
+			m.applyFilter()
+			var cmds []tea.Cmd
+			if cmd := m.syncMonitor(); cmd != nil {
+				cmds = append(cmds, cmd)
+			}
+			if s := m.currentSession(); s != nil {
+				if _, ok := m.previews[s.Name]; !ok {
+					cmds = append(cmds, refreshPreview(s.Name))
+				}
+				if tmux.IsAICommand(s.ActiveCommand) && m.tokenSession != s.Name {
+					cmds = append(cmds, loadTokenUsage(s.Name, s.PanePID))
+				}
+			}
+			if len(cmds) > 0 {
+				return m, tea.Batch(cmds...)
 			}
 		}
 		return m, nil
 
-	case windowsLoadedMsg:
-		m.tree.windowsCache[msg.sessionName] = msg.windows
-		m.rebuildItems()
-		return m, nil
-
-	case panesLoadedMsg:
-		m.tree.panesCache[paneCacheKey{session: msg.sessionName, window: msg.windowIndex}] = msg.panes
-		m.rebuildItems()
-		return m, nil
-
 	case previewLoadedMsg:
-		m.previewKey = msg.key
-		m.previewContent = msg.content
+		if m.previews == nil {
+			m.previews = make(map[string]string)
+		}
+		m.previews[msg.sessionName] = msg.content
 		return m, nil
 
 	case tokenUsageLoadedMsg:
@@ -214,11 +268,11 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case sessionCreatedMsg:
 		m.mode = modeList
 		m.focusSession = msg.name
-		return m, loadSessions
+		return m, m.loadSessions()
 
 	case sessionRenamedMsg:
 		m.mode = modeList
-		return m, loadSessions
+		return m, m.loadSessions()
 
 	case filterAppliedMsg:
 		m.mode = modeList
@@ -232,7 +286,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		m.mode = modeList
 		if msg.name != "" {
-			return m, loadSessions
+			return m, m.loadSessions()
 		}
 		return m, nil
 	}
@@ -261,31 +315,29 @@ func (m Model) updateList(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case "up", "k":
 			if m.cursor > 0 {
 				m.cursor--
+				m.selectedSession = m.currentSessionName()
 				return m, m.refreshCurrentPreview()
 			}
 		case "down", "j":
-			if m.cursor < len(m.items)-1 {
+			if m.cursor < len(m.filtered)-1 {
 				m.cursor++
+				m.selectedSession = m.currentSessionName()
 				return m, m.refreshCurrentPreview()
 			}
 		case "g":
 			m.cursor = 0
+			m.selectedSession = m.currentSessionName()
 			return m, m.refreshCurrentPreview()
 		case "G":
-			if len(m.items) > 0 {
-				m.cursor = len(m.items) - 1
+			if len(m.filtered) > 0 {
+				m.cursor = len(m.filtered) - 1
+				m.selectedSession = m.currentSessionName()
 				return m, m.refreshCurrentPreview()
 			}
 
-		case "tab", "right", "l":
-			return m.expandCurrent()
-
-		case "shift+tab", "left", "h":
-			return m.collapseCurrent()
-
 		case "enter":
-			if it := m.currentItem(); it != nil {
-				m.attachTarget = previewKeyForItem(*it)
+			if s := m.currentSession(); s != nil {
+				m.attachTarget = s.Name
 				return m, tea.Quit
 			}
 
@@ -295,21 +347,27 @@ func (m Model) updateList(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, m.createModel.nameInput.Focus()
 
 		case "x":
-			if it := m.currentItem(); it != nil && it.kind == itemSession {
+			if s := m.currentSession(); s != nil {
 				m.mode = modeConfirmKill
-				m.confirmKillMod = newConfirmKillModel(it.session.Name)
+				m.confirmKillMod = newConfirmKillModel(s.Name)
 			}
 
 		case "r":
-			if it := m.currentItem(); it != nil && it.kind == itemSession {
+			if s := m.currentSession(); s != nil {
 				m.mode = modeRename
-				m.renameModel = newRenameModel(it.session.Name)
+				m.renameModel = newRenameModel(s.Name)
 				return m, m.renameModel.input.Focus()
 			}
 
 		case "/":
 			m.mode = modeFilter
 			m.filterMod = newFilterModel(m.filterText)
+			return m, nil
+
+		case "s":
+			m.sortMode = m.sortMode.next()
+			sortSessions(m.sessions, m.sortMode)
+			m.applyFilter()
 			return m, nil
 
 		case "esc":
@@ -322,94 +380,22 @@ func (m Model) updateList(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-// expandCurrent expands the row under the cursor and dispatches the loader.
-// On a pane (leaf) it does nothing.
-func (m Model) expandCurrent() (tea.Model, tea.Cmd) {
-	it := m.currentItem()
-	if it == nil || !it.canExpand() {
-		return m, nil
-	}
-	switch it.kind {
-	case itemSession:
-		if m.tree.isSessionExpanded(it.session.Name) {
-			return m, nil
-		}
-		m.tree.setSessionExpanded(it.session.Name, true)
-		m.rebuildItems()
-		return m, loadWindows(it.session.Name)
-	case itemWindow:
-		if m.tree.isWindowExpanded(it.session.Name, it.window.Index) {
-			return m, nil
-		}
-		m.tree.setWindowExpanded(it.session.Name, it.window.Index, true)
-		m.rebuildItems()
-		return m, loadPanes(it.session.Name, it.window.Index)
-	}
-	return m, nil
-}
-
-// collapseCurrent collapses the row under the cursor. On a child row whose own
-// kind cannot collapse further, it walks up to the parent and collapses that.
-func (m Model) collapseCurrent() (tea.Model, tea.Cmd) {
-	it := m.currentItem()
-	if it == nil {
-		return m, nil
-	}
-	switch it.kind {
-	case itemSession:
-		if !m.tree.isSessionExpanded(it.session.Name) {
-			return m, nil
-		}
-		m.tree.setSessionExpanded(it.session.Name, false)
-	case itemWindow:
-		if m.tree.isWindowExpanded(it.session.Name, it.window.Index) {
-			m.tree.setWindowExpanded(it.session.Name, it.window.Index, false)
-		} else {
-			// Already-collapsed window: jump up to the parent session
-			m.cursor = m.findItemIndex(itemSession, it.session.Name, 0, 0)
-			m.tree.setSessionExpanded(it.session.Name, false)
-		}
-	case itemPane:
-		// Collapse the parent window and move cursor up to it
-		m.cursor = m.findItemIndex(itemWindow, it.session.Name, it.window.Index, 0)
-		m.tree.setWindowExpanded(it.session.Name, it.window.Index, false)
-	}
-	m.rebuildItems()
-	if m.cursor >= len(m.items) {
-		m.cursor = max(0, len(m.items)-1)
-	}
-	return m, m.refreshCurrentPreview()
-}
-
-// refreshCurrentPreview returns a tea.Cmd to capture the pane targeted by the
-// current cursor position. Returns nil when there is no current item.
+// refreshCurrentPreview returns a tea.Cmd to capture the pane of the selected
+// session, switch the control monitor, and load AI token usage when moving to
+// an uncached AI session.
 func (m *Model) refreshCurrentPreview() tea.Cmd {
-	if it := m.currentItem(); it != nil {
-		return refreshPreview(previewKeyForItem(*it))
+	s := m.currentSession()
+	if s == nil {
+		return m.syncMonitor()
 	}
-	return nil
-}
-
-// findItemIndex returns the index of the matching listItem, or -1 if not found.
-func (m *Model) findItemIndex(kind itemKind, sessionName string, windowIdx, paneIdx int) int {
-	for i, it := range m.items {
-		if it.kind != kind || it.session.Name != sessionName {
-			continue
-		}
-		switch kind {
-		case itemSession:
-			return i
-		case itemWindow:
-			if it.window.Index == windowIdx {
-				return i
-			}
-		case itemPane:
-			if it.window.Index == windowIdx && it.pane.Index == paneIdx {
-				return i
-			}
-		}
+	cmds := []tea.Cmd{refreshPreview(s.Name)}
+	if cmd := m.syncMonitor(); cmd != nil {
+		cmds = append(cmds, cmd)
 	}
-	return -1
+	if tmux.IsAICommand(s.ActiveCommand) && m.tokenSession != s.Name {
+		cmds = append(cmds, loadTokenUsage(s.Name, s.PanePID))
+	}
+	return tea.Batch(cmds...)
 }
 
 func (m Model) updateCreate(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -453,18 +439,9 @@ func (m Model) updateConfirmKill(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return m, cmd
 }
 
-func (m *Model) currentItem() *listItem {
-	if m.cursor >= 0 && m.cursor < len(m.items) {
-		return &m.items[m.cursor]
-	}
-	return nil
-}
-
-// currentSession returns the parent session of the current row (the row itself
-// for session rows). Returns nil if no row is selected.
 func (m *Model) currentSession() *tmux.Session {
-	if it := m.currentItem(); it != nil {
-		return it.session
+	if m.cursor >= 0 && m.cursor < len(m.filtered) {
+		return &m.filtered[m.cursor]
 	}
 	return nil
 }
@@ -476,17 +453,28 @@ func (m *Model) currentSessionName() string {
 	return ""
 }
 
-// rebuildItems recomputes the flattened tree view from the filtered session
-// list and current expansion state. Call after sessions, filter, or expansion
-// state changes.
-func (m *Model) rebuildItems() {
-	m.items = flatten(m.filtered, &m.tree)
-	if m.cursor >= len(m.items) {
-		m.cursor = max(0, len(m.items)-1)
+func (m *Model) prunePreviews() {
+	if len(m.previews) == 0 {
+		return
+	}
+	alive := make(map[string]bool, len(m.sessions))
+	for _, s := range m.sessions {
+		alive[s.Name] = true
+	}
+	for name := range m.previews {
+		if !alive[name] {
+			delete(m.previews, name)
+		}
 	}
 }
 
+// applyFilter updates m.filtered from m.sessions while keeping the cursor on
+// m.selectedSession across re-sorts and refreshes.
 func (m *Model) applyFilter() {
+	if m.selectedSession == "" {
+		m.selectedSession = m.currentSessionName()
+	}
+
 	if m.filterText == "" {
 		m.filtered = m.sessions
 	} else {
@@ -499,7 +487,19 @@ func (m *Model) applyFilter() {
 			}
 		}
 	}
-	m.rebuildItems()
+
+	if m.selectedSession != "" {
+		for i, s := range m.filtered {
+			if s.Name == m.selectedSession {
+				m.cursor = i
+				return
+			}
+		}
+	}
+	if m.cursor >= len(m.filtered) {
+		m.cursor = max(0, len(m.filtered)-1)
+	}
+	m.selectedSession = m.currentSessionName()
 }
 
 func (m Model) View() string {
@@ -518,14 +518,11 @@ func (m Model) View() string {
 }
 
 func (m Model) viewMain() string {
-	// Title — count sessions only, not windows/panes
 	count := fmt.Sprintf("(%d)", len(m.filtered))
-	title := titleStyle.Render("⚡ tmux sessions " + count)
+	title := titleStyle.Render("⚡ tmux sessions "+count) + helpStyle.Render("  •  sort: "+m.sortMode.label())
 
-	// Help bar
 	help := renderHelp()
 
-	// Filter / confirm bar
 	var extraBar string
 	if m.mode == modeFilter {
 		extraBar = m.filterMod.View()
@@ -552,24 +549,21 @@ func (m Model) viewMain() string {
 	previewWidth := m.width - listWidth
 
 	// Render both panels (each returns exactly panelHeight lines)
-	list := renderListView(m.items, m.cursor, m.filterText, &m.tree, listWidth, panelHeight)
+	list := renderSessionList(m.filtered, m.cursor, m.filterText, listWidth, panelHeight)
 
-	currentItem := m.currentItem()
 	currentSession := m.currentSession()
 	cachedContent := ""
-	if currentItem != nil && m.previewKey == previewKeyForItem(*currentItem) {
-		cachedContent = m.previewContent
+	if currentSession != nil {
+		cachedContent = m.previews[currentSession.Name]
 	}
 	var tokenUsage *tmux.TokenUsage
 	if currentSession != nil && m.tokenSession == currentSession.Name {
 		tokenUsage = m.tokenUsage
 	}
-	preview := renderPreview(currentItem, cachedContent, previewWidth, panelHeight, tokenUsage)
+	preview := renderPreview(currentSession, cachedContent, previewWidth, panelHeight, tokenUsage)
 
-	// Join line-by-line for exact alignment
 	content := joinHorizontalFixed(list, preview)
 
-	// Assemble
 	var b strings.Builder
 	b.WriteString(title)
 	b.WriteByte('\n')
@@ -599,13 +593,12 @@ func (m Model) viewWithOverlay(overlay string) string {
 func renderHelp() string {
 	keys := []struct{ key, desc string }{
 		{"↑↓/jk", "navigate"},
-		{"tab", "expand"},
-		{"⇧tab", "collapse"},
 		{"enter", "attach"},
 		{"n", "new"},
 		{"x", "kill"},
 		{"r", "rename"},
 		{"/", "filter"},
+		{"s", "sort"},
 		{"q", "quit"},
 	}
 
@@ -620,49 +613,76 @@ func renderHelp() string {
 // AttachName returns the session name to attach to (if any) after the TUI
 // exits. Returns empty when no attach was requested.
 func (m Model) AttachName() string {
-	return m.attachTarget.session
+	return m.attachTarget
 }
 
-// AttachWindowIndex returns the window index selected for attachment, or -1
-// if the user selected a session row.
-func (m Model) AttachWindowIndex() int {
-	return m.attachTarget.window
-}
-
-// AttachPaneIndex returns the pane index selected for attachment, or -1 if
-// the user did not drill down to a pane row.
-func (m Model) AttachPaneIndex() int {
-	return m.attachTarget.pane
-}
-
-// AttachToSession switches to the target session, optionally focusing a
-// specific window and pane first. Pass windowIdx == -1 to keep the active
-// window; pass paneIdx == -1 to keep the active pane within that window.
-//
+// AttachToSession switches to the target session.
 // If already inside tmux, uses switch-client. Otherwise, uses attach-session.
-func AttachToSession(name string, windowIdx, paneIdx int) error {
+func AttachToSession(name string) error {
 	tmuxPath, err := exec.LookPath("tmux")
 	if err != nil {
 		return fmt.Errorf("tmux not found: %w", err)
-	}
-
-	// Focus the requested window/pane *before* attaching, since attach-session
-	// replaces our process and we can't run anything afterwards.
-	if windowIdx >= 0 {
-		windowTarget := fmt.Sprintf("%s:%d", name, windowIdx)
-		if err := exec.Command(tmuxPath, "select-window", "-t", windowTarget).Run(); err != nil {
-			return fmt.Errorf("select-window %s: %w", windowTarget, err)
-		}
-		if paneIdx >= 0 {
-			paneTarget := fmt.Sprintf("%s.%d", windowTarget, paneIdx)
-			if err := exec.Command(tmuxPath, "select-pane", "-t", paneTarget).Run(); err != nil {
-				return fmt.Errorf("select-pane %s: %w", paneTarget, err)
-			}
-		}
 	}
 
 	if os.Getenv("TMUX") != "" {
 		return exec.Command(tmuxPath, "switch-client", "-t", name).Run()
 	}
 	return syscall.Exec(tmuxPath, []string{"tmux", "attach-session", "-t", name}, os.Environ())
+}
+
+// mergeSessionOrder preserves the existing display order across refreshes so
+// activity bumps (including our own control-mode monitor attaching to preview a
+// session) don't jump rows out from under the cursor. Newly added sessions are
+// prepended and removed sessions are dropped.
+func mergeSessionOrder(existing, incoming []tmux.Session) []tmux.Session {
+	if len(existing) == 0 {
+		return incoming
+	}
+	byName := make(map[string]tmux.Session, len(incoming))
+	for _, s := range incoming {
+		byName[s.Name] = s
+	}
+
+	seen := make(map[string]bool, len(existing))
+	kept := make([]tmux.Session, 0, len(incoming))
+	for _, old := range existing {
+		if updated, ok := byName[old.Name]; ok {
+			kept = append(kept, updated)
+			seen[old.Name] = true
+		}
+	}
+
+	var added []tmux.Session
+	for _, s := range incoming {
+		if !seen[s.Name] {
+			added = append(added, s)
+		}
+	}
+	if len(added) == 0 {
+		return kept
+	}
+	return append(added, kept...)
+}
+
+func sortSessions(sessions []tmux.Session, mode sortMode) {
+	sort.Slice(sessions, func(i, j int) bool {
+		switch mode {
+		case sortCreatedAsc:
+			if !sessions[i].Created.Equal(sessions[j].Created) {
+				return sessions[i].Created.Before(sessions[j].Created)
+			}
+		case sortCreatedDesc:
+			if !sessions[i].Created.Equal(sessions[j].Created) {
+				return sessions[i].Created.After(sessions[j].Created)
+			}
+		default:
+			if sessions[i].Attached != sessions[j].Attached {
+				return sessions[i].Attached
+			}
+			if !sessions[i].Activity.Equal(sessions[j].Activity) {
+				return sessions[i].Activity.After(sessions[j].Activity)
+			}
+		}
+		return sessions[i].Name < sessions[j].Name
+	})
 }

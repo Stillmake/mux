@@ -7,31 +7,14 @@ import "time"
 // Session represents a tmux session with its metadata and state.
 type Session struct {
 	Name          string
-	WindowCount   int      // total window count reported by list-sessions
-	Windows       []Window // nil until enumerated via ListWindows
+	WindowCount   int // total window count reported by list-sessions
 	Created       time.Time
 	Activity      time.Time
 	Attached      bool
+	attachedCount int
 	Directory     string
 	ActiveCommand string
 	PanePID       int
 	GitBranch     string // current git branch, empty if not a git repo
 	IsWorktree    bool   // true if Directory is a linked git worktree
-}
-
-// Window represents a single tmux window inside a session.
-type Window struct {
-	Index  int
-	Name   string
-	Active bool
-	Panes  []Pane // nil until enumerated via ListPanes
-}
-
-// Pane represents a single tmux pane inside a window.
-type Pane struct {
-	Index   int
-	Command string
-	Active  bool
-	Width   int
-	Height  int
 }

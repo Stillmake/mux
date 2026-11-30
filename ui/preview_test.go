@@ -48,8 +48,8 @@ func TestAiLabelPlain(t *testing.T) {
 		if info.text == "" {
 			t.Errorf("aiLabelPlain(%q) returned empty text", cmd)
 		}
-		if info.extraWidth != 1 {
-			t.Errorf("aiLabelPlain(%q) extraWidth = %d, want 1", cmd, info.extraWidth)
+		if info.extraWidth != 0 {
+			t.Errorf("aiLabelPlain(%q) extraWidth = %d, want 0", cmd, info.extraWidth)
 		}
 	}
 	// Unknown commands should return empty

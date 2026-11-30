@@ -4,7 +4,7 @@ import (
 	"fmt"
 
 	tea "github.com/charmbracelet/bubbletea"
-	"github.com/lunemis/mux/tmux"
+	"github.com/Stillmake/mux/tmux"
 )
 
 type confirmKillModel struct {

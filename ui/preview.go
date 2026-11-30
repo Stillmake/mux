@@ -5,15 +5,15 @@ import (
 	"os"
 	"strings"
 
+	"github.com/Stillmake/mux/tmux"
 	"github.com/charmbracelet/lipgloss"
-	"github.com/lunemis/mux/tmux"
 )
 
-func renderPreview(item *listItem, captured string, width, height int, tokenUsage *tmux.TokenUsage) string {
+func renderPreview(session *tmux.Session, captured string, width, height int, tokenUsage *tmux.TokenUsage) string {
 	innerWidth := width - 2
 	innerHeight := height - 2
 
-	if item == nil {
+	if session == nil {
 		lines := make([]string, innerHeight)
 		mid := innerHeight / 2
 		msg := "No session selected"
@@ -27,8 +27,6 @@ func renderPreview(item *listItem, captured string, width, height int, tokenUsag
 		content := strings.Join(lines, "\n")
 		return drawBorder(content, width, innerHeight)
 	}
-
-	session := item.session
 	// Header: build text first, append styled suffixes after padding
 	// to prevent ANSI codes and ambiguous-width icons from clipping.
 	badge := aiLabelPlain(session.ActiveCommand)
@@ -45,8 +43,7 @@ func renderPreview(item *listItem, captured string, width, height int, tokenUsag
 		branchStyled = "  " + lipgloss.NewStyle().Foreground(lipgloss.Color("#6B7280")).Render(branchText)
 	}
 
-	label := previewLabel(item)
-	headerText := fmt.Sprintf("[ %s ]  %s", label, shortenPath(session.Directory))
+	headerText := fmt.Sprintf("[ %s ]  %s", session.Name, shortenPath(session.Directory))
 	headerWidth := innerWidth - len(badge.text) - badge.extraWidth - len(branchInfo)
 	if headerWidth < 10 {
 		headerWidth = 10
@@ -102,20 +99,6 @@ func renderPreview(item *listItem, captured string, width, height int, tokenUsag
 	return drawBorder(content, width, innerHeight)
 }
 
-// previewLabel returns the header label for the previewed target. For session
-// rows it's just the session name; for windows/panes it appends the
-// hierarchy and command/window name.
-func previewLabel(it *listItem) string {
-	switch it.kind {
-	case itemWindow:
-		return fmt.Sprintf("%s · %d:%s", it.session.Name, it.window.Index, it.window.Name)
-	case itemPane:
-		return fmt.Sprintf("%s · %d.%d %s", it.session.Name, it.window.Index, it.pane.Index, it.pane.Command)
-	default:
-		return it.session.Name
-	}
-}
-
 // labelInfo holds both the styled and plain-text versions of a badge,
 // plus extra width to compensate for ambiguous-width Unicode characters
 // that terminals render as 2 cells but ansi.StringWidth measures as 1.
@@ -130,9 +113,9 @@ func aiLabelPlain(cmd string) labelInfo {
 	if !ok {
 		return labelInfo{}
 	}
-	text := "  " + tool.Icon + " " + tool.Name
-	styled := "  " + lipgloss.NewStyle().Foreground(lipgloss.Color(tool.Color)).Bold(true).Render(tool.Icon+" "+tool.Name)
-	return labelInfo{text: text, styled: styled, extraWidth: 1}
+	text := "  " + tool.Name
+	styled := "  " + lipgloss.NewStyle().Foreground(lipgloss.Color(tool.Color)).Bold(true).Render(tool.Name)
+	return labelInfo{text: text, styled: styled, extraWidth: 0}
 }
 
 func formatTokenLine(u *tmux.TokenUsage, width int) string {
@@ -145,11 +128,11 @@ func formatTokenLine(u *tmux.TokenUsage, width int) string {
 	return styled
 }
 
+var cachedHomeDir, _ = os.UserHomeDir()
+
 func shortenPath(path string) string {
-	if home, err := os.UserHomeDir(); err == nil && home != "" {
-		if strings.HasPrefix(path, home) {
-			path = "~" + path[len(home):]
-		}
+	if cachedHomeDir != "" && strings.HasPrefix(path, cachedHomeDir) {
+		path = "~" + path[len(cachedHomeDir):]
 	}
 	if len(path) > maxPathDisplay {
 		path = "..." + path[len(path)-maxPathDisplay+3:]
