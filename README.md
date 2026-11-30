@@ -6,7 +6,7 @@ Running Claude in one session, Codex in another, and a dev server in a third? Sw
 
 [한국어](README.ko.md)
 
-![Go](https://img.shields.io/badge/Go-1.21+-00ADD8?style=flat&logo=go)
+![Go](https://img.shields.io/badge/Go-1.24.2+-00ADD8?style=flat&logo=go)
 ![License](https://img.shields.io/badge/License-MIT-blue.svg)
 
 ![Demo](assets/demo.gif)

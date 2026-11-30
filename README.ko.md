@@ -26,10 +26,10 @@ tmux 세션을 터미널에서 빠르게 탐색하고 관리하는 TUI 도구입
 
 ```bash
 # 인터랙티브 설치 (추천)
-curl -sSL https://raw.githubusercontent.com/lunemis/mux/main/install.sh | bash
+curl -sSL https://raw.githubusercontent.com/Stillmake/mux/main/install.sh | bash
 
 # 또는 직접 설치
-brew install lunemis/tap/mux   # or: go install github.com/lunemis/mux/cmd/mux@latest
+brew install stillmake/tap/mux   # or: go install github.com/Stillmake/mux/cmd/mux@latest
 mux                             # 세션 매니저 실행
 ```
 
@@ -49,19 +49,19 @@ tmux source-file ~/.tmux.conf   # 설정 리로드
 바이너리 설치와 키바인딩 설정을 안내합니다:
 
 ```bash
-curl -sSL https://raw.githubusercontent.com/lunemis/mux/main/install.sh | bash
+curl -sSL https://raw.githubusercontent.com/Stillmake/mux/main/install.sh | bash
 ```
 
 ### Homebrew
 
 ```bash
-brew install lunemis/tap/mux
+brew install stillmake/tap/mux
 ```
 
 ### 소스에서 빌드
 
 ```bash
-git clone https://github.com/lunemis/mux.git
+git clone https://github.com/Stillmake/mux.git
 cd mux
 make install   # /usr/local/bin에 설치
 ```
@@ -69,7 +69,7 @@ make install   # /usr/local/bin에 설치
 ### Go install
 
 ```bash
-go install github.com/lunemis/mux/cmd/mux@latest
+go install github.com/Stillmake/mux/cmd/mux@latest
 ```
 
 ## 사용법
