@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"os"
+	"os/exec"
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/spf13/cobra"
@@ -28,6 +29,10 @@ func main() {
 		Use:   "popup",
 		Short: "Open mux as a tmux popup overlay",
 		RunE: func(cmd *cobra.Command, args []string) error {
+			cmd.SilenceUsage = true
+			if err := requireTmux(); err != nil {
+				return err
+			}
 			return tmux.OpenPopup()
 		},
 	}
@@ -94,7 +99,18 @@ func joinWith(parts []string, sep string) string {
 	return result
 }
 
+func requireTmux() error {
+	if _, err := exec.LookPath("tmux"); err != nil {
+		return fmt.Errorf("tmux not found in PATH.\n\nInstall tmux first:\n  macOS:  brew install tmux\n  Ubuntu: sudo apt install tmux\n  Arch:   sudo pacman -S tmux\n\nMore info: https://github.com/tmux/tmux")
+	}
+	return nil
+}
+
 func runTUI(cmd *cobra.Command, args []string) error {
+	cmd.SilenceUsage = true
+	if err := requireTmux(); err != nil {
+		return err
+	}
 	model := ui.NewModel()
 	// Enable mouse cell motion so terminals and tmux send MouseMsg (ignored)
 	// instead of translating scroll wheel events into Up/Down arrow keys in alt screen.
