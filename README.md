@@ -1,15 +1,21 @@
 # mux
 
-**Switch between AI CLI sessions without breaking your flow.**
+English | [한국어](README.ko.md) | [简体中文](README.zh-CN.md)
 
-Running Claude in one session, Codex in another, and a dev server in a third? Switching between them means detaching, listing sessions, remembering which is which, and reattaching. mux eliminates that friction — see every session's live output at a glance, spot which AI tools are active, and switch in a keystroke.
-
-[한국어](README.ko.md)
-
-![Go](https://img.shields.io/badge/Go-1.24.2+-00ADD8?style=flat&logo=go)
-![License](https://img.shields.io/badge/License-MIT-blue.svg)
+**A TUI for managing tmux sessions, with live previews and AI agent detection.**
 
 ![Demo](assets/demo.gif)
+
+## Installation
+
+```bash
+# Choose one installation method
+curl -sSL https://raw.githubusercontent.com/Stillmake/mux/main/install.sh | bash
+# or
+brew install stillmake/tap/mux
+# or
+go install github.com/Stillmake/mux/cmd/mux@latest
+```
 
 ## The Problem
 
@@ -22,120 +28,29 @@ In the age of AI-powered development, a typical workflow looks like:
 
 tmux's built-in `choose-session` shows you a list of names — but which session has Claude waiting for your input? Which one is still running? You end up cycling through sessions blindly.
 
-## How mux solves it
-
-### Live preview
-See the actual terminal output of any session *before* you switch — preview each session without attaching.
-
-### AI CLI detection
-Claude, Codex, Aider, Gemini, OpenCode, Copilot, Amp, Qwen, Kiro, and Goose are automatically detected and highlighted with badges — instantly find the right session.
-
-### Git branch & worktree display
-Each session shows its current git branch. Linked worktrees are visually distinguished so you can tell at a glance which sessions are working on isolated branches.
-
-### Cost & token tracking
-For Claude Code sessions, mux reads session logs to display real-time token usage and estimated cost — no configuration needed.
-
-### Popup overlay
-Press one key to summon mux on top of whatever you're doing — even mid-conversation with an AI CLI. Pick a session and you're there.
-
-### Keyboard and mouse controls
-Use `j`/`k` to browse, `/` to filter, `s` to sort, and `-`/`+` to resize the list. The sort and split controls also work with the mouse. Close a session from the preview or with `x`.
-
-## Quick Start
-
-```bash
-# One-line interactive installer (recommended)
-curl -sSL https://raw.githubusercontent.com/Stillmake/mux/main/install.sh | bash
-
-# Or install manually
-brew install stillmake/tap/mux   # or: go install github.com/Stillmake/mux/cmd/mux@latest
-mux                             # launch the session manager
-```
-
-For the best experience, set up popup mode (opens mux as a floating overlay):
-
-```bash
-mux setup-keybind               # binds prefix + m
-tmux source-file ~/.tmux.conf   # reload config
-```
-
-Now press `Ctrl+b` then `m` anywhere in tmux to open mux.
-
-## Installation
-
-### Interactive installer (recommended)
-
-The installer guides you through binary installation and keybinding setup:
-
-```bash
-curl -sSL https://raw.githubusercontent.com/Stillmake/mux/main/install.sh | bash
-```
-
-### Homebrew
-
-```bash
-brew install stillmake/tap/mux
-```
-
-### From source
-
-```bash
-git clone https://github.com/Stillmake/mux.git
-cd mux
-make install   # builds and installs to /usr/local/bin
-```
-
-### Go install
-
-```bash
-go install github.com/Stillmake/mux/cmd/mux@latest
-```
+- Preview session output before switching.
+- Detect Claude, Codex, Gemini, and other AI agents.
+- Show Git branches and distinguish worktrees.
+- Track Claude Code token usage and estimated cost.
+- Open mux as a tmux popup.
+- Navigate and filter with the keyboard; sort, resize, and close sessions with the keyboard or mouse.
 
 ## Usage
 
-### Basic
-
-Run `mux` to open the session manager. Use `j`/`k` to navigate, `Enter` to attach, `q` to quit.
-
-![Screenshot](assets/screenshot.png)
-
-The left panel shows your sessions with AI badges and git branches. The right panel shows a **live preview** of the selected session's terminal output, updated in response to pane output.
-
-### Popup mode (recommended)
-
-Open mux as a floating overlay inside tmux — works even while AI CLIs are running in the foreground.
+Run `mux` to open the session manager. To open it as a tmux popup, set up a keybinding and reload the config:
 
 ```bash
-# Set up the keybinding (one-time)
-mux setup-keybind          # prefix + m (default)
-mux setup-keybind Space    # or use a different key
-
-# Reload tmux config
+mux setup-keybind              # prefix + m
 tmux source-file ~/.tmux.conf
 ```
 
-You can also open the popup manually with `mux popup`.
+Use `mux popup` to open the popup directly. Popup mode requires tmux 3.2+.
 
-> **Note:** Popup mode requires tmux 3.2+
+To show AI agents in the tmux status bar, add this to `~/.tmux.conf`:
 
-### Statusbar widget
-
-Show AI session icons in your tmux status bar without opening the TUI:
-
-```bash
-# Add to ~/.tmux.conf
+```tmux
 set -g status-right '#(mux status)'
 ```
-
-This runs `mux status` which outputs a compact summary like `Claude Codex` when AI sessions are active.
-
-### Works with skimd
-
-Pair with [skimd](https://github.com/lunemis/skimd) to review AI-generated markdown docs without leaving tmux.
-
-- `prefix+m` → **mux** — switch sessions
-- `prefix+v` → **skimd** — skim documents
 
 ### Keybindings
 

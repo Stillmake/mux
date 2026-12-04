@@ -1,13 +1,10 @@
 # mux
 
+[English](README.md) | 한국어 | [简体中文](README.zh-CN.md)
+
 **AI CLI 세션 간 전환을 빠르고 직관적으로.**
 
 tmux 세션을 터미널에서 빠르게 탐색하고 관리하는 TUI 도구입니다.
-
-[English](README.md)
-
-![Go](https://img.shields.io/badge/Go-1.21+-00ADD8?style=flat&logo=go)
-![License](https://img.shields.io/badge/License-MIT-blue.svg)
 
 ![Demo](assets/demo.gif)
 
