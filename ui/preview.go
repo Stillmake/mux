@@ -9,7 +9,7 @@ import (
 	"github.com/charmbracelet/lipgloss"
 )
 
-func renderPreview(session *tmux.Session, captured string, width, height int, tokenUsage *tmux.TokenUsage) string {
+func renderPreview(session *tmux.Session, captured string, width, height int, tokenUsage *tmux.TokenUsage, confirming bool, hoverButton int) string {
 	innerWidth := width - 2
 	innerHeight := height - 2
 
@@ -27,6 +27,36 @@ func renderPreview(session *tmux.Session, captured string, width, height int, to
 		content := strings.Join(lines, "\n")
 		return drawBorder(content, width, innerHeight)
 	}
+	buttons := " × "
+	if confirming {
+		buttons = " YES  NO "
+	}
+	if innerWidth < lipgloss.Width(buttons) {
+		buttons = ""
+	}
+	nameWidth := innerWidth - lipgloss.Width(buttons)
+	name := session.Name
+	if nameWidth >= 2 {
+		name = "[" + strings.TrimRight(padOrTruncate(name, nameWidth-2), " ") + "]"
+	}
+	nameLine := titleStyle.Render(padOrTruncate(name, nameWidth))
+	if buttons != "" {
+		if confirming {
+			yesStyle, noStyle := errorStyle, helpStyle
+			if hoverButton == 2 {
+				yesStyle = yesStyle.Reverse(true)
+			} else if hoverButton == 3 {
+				noStyle = noStyle.Reverse(true)
+			}
+			nameLine += yesStyle.Render(" YES ") + noStyle.Render(" NO ")
+		} else {
+			buttonStyle := errorStyle
+			if hoverButton == 1 {
+				buttonStyle = buttonStyle.Reverse(true)
+			}
+			nameLine += buttonStyle.Render(buttons)
+		}
+	}
 	// Header: build text first, append styled suffixes after padding
 	// to prevent ANSI codes and ambiguous-width icons from clipping.
 	badge := aiLabelPlain(session.ActiveCommand)
@@ -43,7 +73,7 @@ func renderPreview(session *tmux.Session, captured string, width, height int, to
 		branchStyled = "  " + lipgloss.NewStyle().Foreground(lipgloss.Color("#6B7280")).Render(branchText)
 	}
 
-	headerText := fmt.Sprintf("[ %s ]  %s", session.Name, shortenPath(session.Directory))
+	headerText := shortenPath(session.Directory)
 	headerWidth := innerWidth - len(badge.text) - badge.extraWidth - len(branchInfo)
 	if headerWidth < 10 {
 		headerWidth = 10
@@ -56,19 +86,16 @@ func renderPreview(session *tmux.Session, captured string, width, height int, to
 
 	// Token usage line (optional)
 	var tokenLine string
-	if tokenUsage != nil {
+	if tokenUsage != nil && innerHeight >= 5 {
 		tokenLine = formatTokenLine(tokenUsage, innerWidth)
 	}
 
-	// Available lines for content (minus header + separator + optional token line)
-	headerLines := 2
+	// Available lines for content after the header, dividers, and optional token line.
+	headerLines := 4
 	if tokenLine != "" {
-		headerLines = 3
+		headerLines = 5
 	}
-	contentLines := innerHeight - headerLines
-	if contentLines < 1 {
-		contentLines = 1
-	}
+	contentLines := max(0, innerHeight-headerLines)
 
 	capLines := strings.Split(captured, "\n")
 	// Keep last N lines (most recent output)
@@ -76,17 +103,28 @@ func renderPreview(session *tmux.Session, captured string, width, height int, to
 		capLines = capLines[len(capLines)-contentLines:]
 	}
 
-	// Build all lines: header, [token], separator, then content
+	// Build all lines: name, divider, details, [token], divider, then content.
 	allLines := make([]string, innerHeight)
 	lineIdx := 0
+	allLines[lineIdx] = nameLine
+	lineIdx++
+	if lineIdx < innerHeight {
+		allLines[lineIdx] = separator
+		lineIdx++
+	}
+	if lineIdx >= innerHeight {
+		return drawBorder(strings.Join(allLines, "\n"), width, innerHeight)
+	}
 	allLines[lineIdx] = headerStyled
 	lineIdx++
 	if tokenLine != "" {
 		allLines[lineIdx] = tokenLine
 		lineIdx++
 	}
-	allLines[lineIdx] = separator
-	lineIdx++
+	if lineIdx < innerHeight {
+		allLines[lineIdx] = separator
+		lineIdx++
+	}
 	for i := 0; i < contentLines; i++ {
 		if i < len(capLines) {
 			allLines[lineIdx+i] = padOrTruncate(capLines[i], innerWidth)

@@ -62,7 +62,7 @@ func TestListPreviewSameHeight(t *testing.T) {
 	contentHeight := height - 3
 
 	listOut := renderSessionList(sessions, 0, "", listWidth, contentHeight)
-	previewOut := renderPreview(&sessions[0], "", previewWidth, contentHeight, nil)
+	previewOut := renderPreview(&sessions[0], "", previewWidth, contentHeight, nil, false, 0)
 
 	listLines := strings.Count(listOut, "\n") + 1
 	previewLines := strings.Count(previewOut, "\n") + 1

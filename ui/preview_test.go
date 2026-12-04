@@ -60,7 +60,7 @@ func TestAiLabelPlain(t *testing.T) {
 }
 
 func TestRenderPreviewNilSession(t *testing.T) {
-	output := renderPreview(nil, "", 40, 10, nil)
+	output := renderPreview(nil, "", 40, 10, nil, false, 0)
 	if !strings.Contains(output, "No session selected") {
 		t.Error("nil session should show 'No session selected'")
 	}

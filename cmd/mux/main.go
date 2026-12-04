@@ -112,9 +112,7 @@ func runTUI(cmd *cobra.Command, args []string) error {
 		return err
 	}
 	model := ui.NewModel()
-	// Enable mouse cell motion so terminals and tmux send MouseMsg (ignored)
-	// instead of translating scroll wheel events into Up/Down arrow keys in alt screen.
-	p := tea.NewProgram(model, tea.WithAltScreen(), tea.WithMouseCellMotion())
+	p := tea.NewProgram(model, tea.WithAltScreen(), tea.WithMouseAllMotion())
 
 	result, err := p.Run()
 	model.Close()

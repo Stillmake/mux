@@ -78,6 +78,8 @@ type Model struct {
 	selectedSession  string // name of the currently selected session
 	monitoredSession string // session currently targeted by controlMonitor
 	sortMode         sortMode
+	sortHovered      bool
+	previewHover     int
 	mode             mode
 	width            int
 	height           int
@@ -191,10 +193,18 @@ func (m Model) Init() tea.Cmd {
 }
 
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	if m.mode != modeList {
+		m.sortHovered = false
+	}
+	if m.mode != modeList && m.mode != modeConfirmKill {
+		m.previewHover = 0
+	}
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		m.width = msg.Width
 		m.height = msg.Height
+		m.sortHovered = false
+		m.previewHover = 0
 		return m, nil
 
 	case tickMsg:
@@ -226,6 +236,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case sessionsLoadedMsg:
 		m.err = msg.err
 		if msg.err == nil {
+			previousCount := len(m.filtered)
 			if m.sortMode == sortActivity {
 				m.sessions = mergeSessionOrder(m.sessions, msg.sessions)
 			} else {
@@ -238,6 +249,13 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			m.prunePreviews()
 			m.applyFilter()
+			if m.mode == modeConfirmKill && m.currentSessionName() != m.confirmKillMod.sessionName {
+				m.mode = modeList
+				m.previewHover = 0
+			}
+			if len(m.filtered) != previousCount {
+				m.sortHovered = false
+			}
 			var cmds []tea.Cmd
 			if cmd := m.syncMonitor(); cmd != nil {
 				cmds = append(cmds, cmd)
@@ -294,6 +312,43 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 
+	if mouse, ok := msg.(tea.MouseMsg); ok && (m.mode == modeList || m.mode == modeConfirmKill) {
+		m.previewHover = 0
+		headerY := 2
+		if m.filterText != "" {
+			headerY++
+		}
+		previewWidth := m.width - m.width*listWidthPercent/listWidthDenom
+		if m.currentSession() != nil && mouse.Y == headerY {
+			if m.mode == modeList && previewWidth-2 >= 3 && mouse.X >= m.width-4 && mouse.X < m.width-1 {
+				m.previewHover = 1
+			} else if m.mode == modeConfirmKill && previewWidth-2 >= 9 {
+				if mouse.X >= m.width-10 && mouse.X < m.width-5 {
+					m.previewHover = 2
+				} else if mouse.X >= m.width-5 && mouse.X < m.width-1 {
+					m.previewHover = 3
+				}
+			}
+		}
+		if mouse.Button == tea.MouseButtonLeft && mouse.Action == tea.MouseActionPress {
+			switch m.previewHover {
+			case 1:
+				m.mode = modeConfirmKill
+				m.confirmKillMod = newConfirmKillModel(m.currentSessionName())
+				m.sortHovered = false
+				m.previewHover = 0
+				return m, nil
+			case 2:
+				m.previewHover = 0
+				return m.updateConfirmKill(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'y'}})
+			case 3:
+				m.mode = modeList
+				m.previewHover = 0
+				return m, nil
+			}
+		}
+	}
+
 	switch m.mode {
 	case modeCreate:
 		return m.updateCreate(msg)
@@ -310,6 +365,18 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 func (m Model) updateList(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
+	case tea.MouseMsg:
+		start := lipgloss.Width(fmt.Sprintf("⚡ tmux sessions (%d)  •  ", len(m.filtered)))
+		end := start + lipgloss.Width("sort: "+m.sortMode.label())
+		m.sortHovered = msg.Y == 0 && msg.X >= start && msg.X < end && msg.X < m.width
+		if m.sortHovered && msg.Button == tea.MouseButtonLeft && msg.Action == tea.MouseActionPress {
+			m.selectedSession = m.currentSessionName()
+			m.sortMode = m.sortMode.next()
+			sortSessions(m.sessions, m.sortMode)
+			m.applyFilter()
+			m.sortHovered = msg.X < start+lipgloss.Width("sort: "+m.sortMode.label())
+		}
+		return m, nil
 	case tea.KeyMsg:
 		switch msg.String() {
 		case "q", "ctrl+c":
@@ -353,6 +420,7 @@ func (m Model) updateList(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if s := m.currentSession(); s != nil {
 				m.mode = modeConfirmKill
 				m.confirmKillMod = newConfirmKillModel(s.Name)
+				m.previewHover = 0
 			}
 
 		case "r":
@@ -368,6 +436,7 @@ func (m Model) updateList(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 
 		case "s":
+			m.selectedSession = m.currentSessionName()
 			m.sortMode = m.sortMode.next()
 			sortSessions(m.sessions, m.sortMode)
 			m.applyFilter()
@@ -437,6 +506,9 @@ func (m Model) updateFilter(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (m Model) updateConfirmKill(msg tea.Msg) (tea.Model, tea.Cmd) {
+	if _, ok := msg.(tea.KeyMsg); ok {
+		m.previewHover = 0
+	}
 	var cmd tea.Cmd
 	m.confirmKillMod, cmd = m.confirmKillMod.Update(msg)
 	return m, cmd
@@ -522,15 +594,17 @@ func (m Model) View() string {
 
 func (m Model) viewMain() string {
 	count := fmt.Sprintf("(%d)", len(m.filtered))
-	title := titleStyle.Render("⚡ tmux sessions "+count) + helpStyle.Render("  •  sort: "+m.sortMode.label())
+	sortStyle := helpStyle
+	if m.sortHovered && m.mode == modeList {
+		sortStyle = helpKeyStyle.Reverse(true)
+	}
+	title := titleStyle.Render("⚡ tmux sessions "+count) + helpStyle.Render("  •  ") + sortStyle.Render("sort: "+m.sortMode.label())
 
 	help := renderHelp()
 
 	var extraBar string
 	if m.mode == modeFilter {
 		extraBar = m.filterMod.View()
-	} else if m.mode == modeConfirmKill {
-		extraBar = m.confirmKillMod.View()
 	} else if m.filterText != "" {
 		extraBar = helpStyle.Render(fmt.Sprintf("filter: %s (esc clear)", m.filterText))
 	}
@@ -563,7 +637,14 @@ func (m Model) viewMain() string {
 	if currentSession != nil && m.tokenSession == currentSession.Name {
 		tokenUsage = m.tokenUsage
 	}
-	preview := renderPreview(currentSession, cachedContent, previewWidth, panelHeight, tokenUsage)
+	previewHover := m.previewHover
+	if m.mode == modeConfirmKill && previewHover == 0 {
+		previewHover = 3
+		if m.confirmKillMod.selectedYes {
+			previewHover = 2
+		}
+	}
+	preview := renderPreview(currentSession, cachedContent, previewWidth, panelHeight, tokenUsage, m.mode == modeConfirmKill, previewHover)
 
 	content := joinHorizontalFixed(list, preview)
 
@@ -610,7 +691,7 @@ func renderHelp() string {
 		parts = append(parts,
 			helpKeyStyle.Render(k.key)+" "+helpStyle.Render(k.desc))
 	}
-	return strings.Join(parts, helpStyle.Render("  •  "))
+	return strings.Join(parts, helpStyle.Render(" • "))
 }
 
 // AttachName returns the session name to attach to (if any) after the TUI
