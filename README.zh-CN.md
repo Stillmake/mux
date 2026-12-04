@@ -2,9 +2,7 @@
 
 [English](README.md) | [한국어](README.ko.md) | 简体中文
 
-**在 AI CLI 会话之间切换，保持工作流畅。**
-
-在一个会话中使用 Claude，另一个会话中使用 Codex，同时运行开发服务器？mux 让你一眼查看各个 tmux 会话的实时输出、识别正在运行的 AI 工具，并快速切换。
+**用于管理 tmux 会话的 TUI，支持实时预览和 AI agent 检测。**
 
 ![演示](assets/demo.gif)
 
@@ -21,54 +19,38 @@ go install github.com/Stillmake/mux/cmd/mux@latest
 
 ## 解决的问题
 
-同时使用多个 AI 工具和开发服务器时，tmux 的 `choose-session` 能列出会话名称，却不能直接显示每个会话中的工作状态。mux 在切换前展示会话输出，方便你找到需要处理的任务。
+使用 AI 辅助开发时，你可能同时运行多个会话：
 
-## 功能
+- **会话 1**：Claude Code 开发功能
+- **会话 2**：Codex 审查测试
+- **会话 3**：开发服务器运行应用
+- **会话 4**：另一个 Claude 会话重构模块
 
-- **实时预览**：切换前查看选中会话的终端输出。
-- **AI CLI 检测**：识别 Claude、Codex、Aider、Gemini、OpenCode、Copilot、Amp、Qwen、Kiro 和 Goose，并显示标签。
-- **Git 分支和 worktree**：显示会话所在的 Git 分支，区分关联的 worktree。
-- **用量与费用**：读取 Claude Code 的会话日志，显示 token 用量和估算费用。
-- **弹出窗口**：通过快捷键在 tmux 中打开 mux，无需离开当前工作。
-- **键盘和鼠标操作**：浏览、筛选、排序和调整面板宽度，也可以从预览面板关闭会话。
+tmux 内置的 `choose-session` 只能列出名称，无法直接看出哪个 Claude 会话在等待输入、哪个仍在运行。mux 让你在切换前查看会话内容：
+
+- 预览会话输出。
+- 识别 Claude、Codex、Gemini 等 AI agent。
+- 显示 Git 分支并区分 worktree。
+- 查看 Claude Code 的 token 用量和估算费用。
+- 在 tmux 弹出窗口中打开 mux。
+- 使用键盘导航和筛选；使用键盘或鼠标排序、调整宽度和关闭会话。
 
 ## 使用
 
-运行 `mux` 打开会话管理器。使用 `j` / `k` 导航，`Enter` 进入会话，`q` 退出。
-
-![截图](assets/screenshot.png)
-
-左侧显示会话、AI 标签和 Git 分支；右侧实时预览选中会话的终端输出。
-
-### 弹出窗口
+运行 `mux` 打开会话管理器。如需在 tmux 弹出窗口中打开，请设置快捷键并重新加载配置：
 
 ```bash
-# 设置快捷键（执行一次）
-mux setup-keybind          # 默认 prefix + m
-mux setup-keybind Space    # 或使用其他按键
-
-# 重新加载 tmux 配置
+mux setup-keybind              # prefix + m
 tmux source-file ~/.tmux.conf
 ```
 
-也可以使用 `mux popup` 手动打开。弹出窗口需要 tmux 3.2 或更高版本。
+也可以运行 `mux popup` 直接打开。弹出窗口需要 tmux 3.2+。
 
-### 状态栏
+如需在 tmux 状态栏显示 AI agent，将以下内容添加到 `~/.tmux.conf`：
 
-将以下配置加入 `~/.tmux.conf`，在状态栏显示 AI 会话摘要：
-
-```bash
+```tmux
 set -g status-right '#(mux status)'
 ```
-
-存在 AI 会话时，`mux status` 会输出类似 `Claude Codex` 的摘要。
-
-### 配合 skimd 使用
-
-可以配合 [skimd](https://github.com/lunemis/skimd) 在 tmux 中查看 AI 生成的 Markdown 文档：
-
-- `prefix+m` → **mux**：切换会话
-- `prefix+v` → **skimd**：浏览文档
 
 ### 快捷键
 
@@ -79,18 +61,18 @@ set -g status-right '#(mux status)'
 | `Enter` | 进入选中的会话 |
 | `n` | 新建会话 |
 | `r` | 重命名会话 |
-| `x` | 删除会话，需确认 |
+| `x` | 删除会话（需确认） |
 | `/` | 按名称或路径筛选 |
-| `s` / 点击 `Sort` | 切换排序方式 |
+| `s` / 点击 `Sort` | 切换排序方式（名称 / 活动时间 / 创建时间 ↑ / ↓） |
 | `-` / `+` | 缩小 / 放大左侧列表 |
-| `Esc` | 清除筛选或取消操作 |
+| `Esc` | 清除筛选 / 取消 |
 | `q` | 退出 |
 
-排序方式和面板比例保存在 `$XDG_STATE_HOME/mux/state.stillmake.json`；默认路径为 `~/.local/state/mux/state.stillmake.json`。
+排序方式和面板比例保存在 `$XDG_STATE_HOME/mux/state.stillmake.json`（默认路径为 `~/.local/state/mux/state.stillmake.json`）。
 
 ## 系统要求
 
-- tmux（弹出窗口需要 3.2 或更高版本）
+- tmux（弹出窗口需要 3.2+）
 - Linux 或 macOS
 
 ## 参与贡献
@@ -105,4 +87,4 @@ set -g status-right '#(mux status)'
 
 ## 发布
 
-在 macOS 上运行 `scripts/release.sh vMAJOR.MINOR.PATCH`，完成 macOS 二进制签名和公证、发布版本并更新 `stillmake/homebrew-tap`。脚本使用 `sm` asc 配置（可通过 `ASC_PROFILE` 覆盖）和 Developer ID Application 签名身份。
+在 macOS 上运行 `scripts/release.sh vMAJOR.MINOR.PATCH`，完成 macOS 二进制签名、公证和版本发布，并更新 `stillmake/homebrew-tap`。脚本使用 `sm` asc 配置（可通过 `ASC_PROFILE` 覆盖）和 Developer ID Application 签名身份。
