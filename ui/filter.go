@@ -16,7 +16,7 @@ type filterAppliedMsg struct {
 
 func newFilterModel(currentText string) filterModel {
 	fi := textinput.New()
-	fi.Placeholder = "filter..."
+	fi.Placeholder = "Filter..."
 	fi.CharLimit = filterCharLimit
 	fi.Width = filterInputWidth
 	fi.SetValue(currentText)

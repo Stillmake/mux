@@ -1,9 +1,9 @@
 package ui
 
 import (
+	"github.com/Stillmake/mux/tmux"
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
-	"github.com/Stillmake/mux/tmux"
 )
 
 type createModel struct {
@@ -89,7 +89,7 @@ func (m createModel) View() string {
 	s := inputLabelStyle.Render("New Session") + "\n\n"
 	s += inputLabelStyle.Render("Name: ") + m.nameInput.View() + "\n"
 	s += inputLabelStyle.Render("Dir:  ") + m.dirInput.View() + "\n\n"
-	s += helpStyle.Render("tab switch • enter create • esc cancel")
+	s += helpStyle.Render("tab Switch • enter Create • esc Cancel")
 
 	if m.err != nil {
 		s += "\n" + errorStyle.Render(m.err.Error())

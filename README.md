@@ -28,7 +28,7 @@ tmux's built-in `choose-session` shows you a list of names — but which session
 See the actual terminal output of any session *before* you switch — preview each session without attaching.
 
 ### AI CLI detection
-`claude`, `codex`, `aider`, `gemini` are automatically detected and highlighted with badges — instantly find the right session.
+Claude, Codex, Aider, Gemini, OpenCode, Copilot, Amp, Qwen, Kiro, and Goose are automatically detected and highlighted with badges — instantly find the right session.
 
 ### Git branch & worktree display
 Each session shows its current git branch. Linked worktrees are visually distinguished so you can tell at a glance which sessions are working on isolated branches.
@@ -152,9 +152,12 @@ Pair with [skimd](https://github.com/lunemis/skimd) to review AI-generated markd
 | `r` | Rename session |
 | `x` | Delete session (with confirmation) |
 | `/` | Filter sessions by name or path |
-| `s` / click `sort` | Cycle sort order (name / activity / created ↑ / created ↓) |
+| `s` / click `Sort` | Cycle sort order (Name / Activity / Created ↑ / Created ↓) |
+| `-` / `+` | Decrease / increase the session list width |
 | `Esc` | Clear filter / cancel |
 | `q` | Quit |
+
+The selected sort order and panel split are saved in `$XDG_STATE_HOME/mux/state.stillmake.json` (default: `~/.local/state/mux/state.stillmake.json`).
 
 ## Requirements
 

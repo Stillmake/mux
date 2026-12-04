@@ -29,7 +29,7 @@ func renderPreview(session *tmux.Session, captured string, width, height int, to
 	}
 	buttons := " × "
 	if confirming {
-		buttons = " YES  NO "
+		buttons = " Yes  No "
 	}
 	if innerWidth < lipgloss.Width(buttons) {
 		buttons = ""
@@ -48,7 +48,7 @@ func renderPreview(session *tmux.Session, captured string, width, height int, to
 			} else if hoverButton == 3 {
 				noStyle = noStyle.Reverse(true)
 			}
-			nameLine += yesStyle.Render(" YES ") + noStyle.Render(" NO ")
+			nameLine += yesStyle.Render(" Yes ") + noStyle.Render(" No ")
 		} else {
 			buttonStyle := errorStyle
 			if hoverButton == 1 {

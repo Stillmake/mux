@@ -50,9 +50,16 @@ func resolveCommand(panePID int, rawCmd string) string {
 	return result
 }
 
-// scanChildProcesses inspects child processes of the pane shell to detect AI CLIs.
+// scanChildProcesses inspects the pane process and its children to detect AI CLIs.
 // Works on both Linux and macOS using pgrep/ps.
 func scanChildProcesses(panePID int, rawCmd string) string {
+	if args, err := runner.Output("ps", "-o", "args=", "-p", fmt.Sprint(panePID)); err == nil {
+		if fields := strings.Fields(string(args)); len(fields) > 0 {
+			if base := filepath.Base(fields[0]); IsAICommand(base) {
+				return base
+			}
+		}
+	}
 	childPIDs := findChildPIDs(panePID)
 	if len(childPIDs) == 0 {
 		return rawCmd

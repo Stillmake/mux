@@ -2,6 +2,7 @@
 package ui
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"os/exec"
@@ -17,9 +18,7 @@ import (
 
 const (
 	// Layout
-	listWidthPercent = 2 // numerator of 5 (40%)
-	listWidthDenom   = 5 // denominator
-	minPanelHeight   = 5
+	minPanelHeight = 5
 
 	// Timing
 	refreshInterval   = 500 * time.Millisecond
@@ -58,13 +57,13 @@ func (s sortMode) next() sortMode {
 func (s sortMode) label() string {
 	switch s {
 	case sortActivity:
-		return "activity"
+		return "Activity"
 	case sortCreatedAsc:
-		return "created ↑"
+		return "Created ↑"
 	case sortCreatedDesc:
-		return "created ↓"
+		return "Created ↓"
 	default:
-		return "name"
+		return "Name"
 	}
 }
 
@@ -79,11 +78,14 @@ type Model struct {
 	monitoredSession string // session currently targeted by controlMonitor
 	sortMode         sortMode
 	sortHovered      bool
+	splitHover       int
+	listPercent      int
 	previewHover     int
 	mode             mode
 	width            int
 	height           int
 	err              error
+	stateErr         error
 	createModel      createModel
 	renameModel      renameModel
 	filterMod        filterModel
@@ -155,11 +157,44 @@ func loadTokenUsage(sessionName string, panePID int) tea.Cmd {
 
 // NewModel returns a new Model with default settings.
 func NewModel() Model {
-	return Model{
+	m := Model{
 		monitor:       &controlMonitor{},
 		lastReconcile: time.Now(),
 		previews:      make(map[string]string),
+		listPercent:   35,
 	}
+	path, err := statePath()
+	if err == nil {
+		var data []byte
+		data, err = os.ReadFile(path)
+		if err == nil {
+			var state savedState
+			err = json.Unmarshal(data, &state)
+			if err == nil {
+				switch state.Sort {
+				case "name":
+					m.sortMode = sortAlpha
+				case "activity":
+					m.sortMode = sortActivity
+				case "created_asc":
+					m.sortMode = sortCreatedAsc
+				case "created_desc":
+					m.sortMode = sortCreatedDesc
+				default:
+					err = fmt.Errorf("unknown sort mode %q", state.Sort)
+				}
+				if state.ListPercent >= 20 && state.ListPercent <= 80 {
+					m.listPercent = state.ListPercent
+				} else {
+					err = fmt.Errorf("invalid list width %d", state.ListPercent)
+				}
+			}
+		}
+	}
+	if err != nil && !os.IsNotExist(err) {
+		m.stateErr = fmt.Errorf("load state: %w", err)
+	}
+	return m
 }
 
 // Close terminates the control client when the TUI exits.
@@ -195,6 +230,7 @@ func (m Model) Init() tea.Cmd {
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if m.mode != modeList {
 		m.sortHovered = false
+		m.splitHover = 0
 	}
 	if m.mode != modeList && m.mode != modeConfirmKill {
 		m.previewHover = 0
@@ -204,6 +240,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.width = msg.Width
 		m.height = msg.Height
 		m.sortHovered = false
+		m.splitHover = 0
 		m.previewHover = 0
 		return m, nil
 
@@ -227,7 +264,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if reconcile || events&monitorOutput != 0 {
 				cmds = append(cmds, refreshPreview(s.Name))
 			}
-			if reconcile && tmux.IsAICommand(s.ActiveCommand) {
+			if reconcile && s.ActiveCommand == "claude" {
 				cmds = append(cmds, loadTokenUsage(s.Name, s.PanePID))
 			}
 		}
@@ -264,7 +301,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				if _, ok := m.previews[s.Name]; !ok {
 					cmds = append(cmds, refreshPreview(s.Name))
 				}
-				if tmux.IsAICommand(s.ActiveCommand) && m.tokenSession != s.Name {
+				if s.ActiveCommand == "claude" && m.tokenSession != s.Name {
 					cmds = append(cmds, loadTokenUsage(s.Name, s.PanePID))
 				}
 			}
@@ -318,7 +355,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.filterText != "" {
 			headerY++
 		}
-		previewWidth := m.width - m.width*listWidthPercent/listWidthDenom
+		previewWidth := m.width - m.width*m.listPercent/100
 		if m.currentSession() != nil && mouse.Y == headerY {
 			if m.mode == modeList && previewWidth-2 >= 3 && mouse.X >= m.width-4 && mouse.X < m.width-1 {
 				m.previewHover = 1
@@ -367,14 +404,35 @@ func (m Model) updateList(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.MouseMsg:
 		start := lipgloss.Width(fmt.Sprintf("⚡ tmux sessions (%d)  •  ", len(m.filtered)))
-		end := start + lipgloss.Width("sort: "+m.sortMode.label())
+		end := start + lipgloss.Width("Sort: "+m.sortMode.label())
 		m.sortHovered = msg.Y == 0 && msg.X >= start && msg.X < end && msg.X < m.width
+		m.splitHover = 0
+		splitStart := end + lipgloss.Width("  •  Split: ")
+		plusStart := splitStart + lipgloss.Width(fmt.Sprintf("[-] %d%% ", m.listPercent))
+		if msg.Y == 0 && msg.X < m.width {
+			if msg.X >= splitStart && msg.X < splitStart+3 {
+				m.splitHover = 1
+			} else if msg.X >= plusStart && msg.X < plusStart+3 {
+				m.splitHover = 2
+			}
+		}
 		if m.sortHovered && msg.Button == tea.MouseButtonLeft && msg.Action == tea.MouseActionPress {
 			m.selectedSession = m.currentSessionName()
 			m.sortMode = m.sortMode.next()
 			sortSessions(m.sessions, m.sortMode)
 			m.applyFilter()
-			m.sortHovered = msg.X < start+lipgloss.Width("sort: "+m.sortMode.label())
+			m.saveState()
+			m.sortHovered = msg.X < start+lipgloss.Width("Sort: "+m.sortMode.label())
+		} else if msg.Button == tea.MouseButtonLeft && msg.Action == tea.MouseActionPress {
+			previousPercent := m.listPercent
+			if m.splitHover == 1 {
+				m.listPercent = max(20, m.listPercent-5)
+			} else if m.splitHover == 2 {
+				m.listPercent = min(80, m.listPercent+5)
+			}
+			if m.listPercent != previousPercent {
+				m.saveState()
+			}
 		}
 		return m, nil
 	case tea.KeyMsg:
@@ -440,6 +498,19 @@ func (m Model) updateList(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.sortMode = m.sortMode.next()
 			sortSessions(m.sessions, m.sortMode)
 			m.applyFilter()
+			m.saveState()
+			return m, nil
+
+		case "-", "+":
+			previousPercent := m.listPercent
+			if msg.String() == "-" {
+				m.listPercent = max(20, m.listPercent-5)
+			} else {
+				m.listPercent = min(80, m.listPercent+5)
+			}
+			if m.listPercent != previousPercent {
+				m.saveState()
+			}
 			return m, nil
 
 		case "esc":
@@ -464,7 +535,7 @@ func (m *Model) refreshCurrentPreview() tea.Cmd {
 	if cmd := m.syncMonitor(); cmd != nil {
 		cmds = append(cmds, cmd)
 	}
-	if tmux.IsAICommand(s.ActiveCommand) && m.tokenSession != s.Name {
+	if s.ActiveCommand == "claude" && m.tokenSession != s.Name {
 		cmds = append(cmds, loadTokenUsage(s.Name, s.PanePID))
 	}
 	return tea.Batch(cmds...)
@@ -598,19 +669,29 @@ func (m Model) viewMain() string {
 	if m.sortHovered && m.mode == modeList {
 		sortStyle = helpKeyStyle.Reverse(true)
 	}
-	title := titleStyle.Render("⚡ tmux sessions "+count) + helpStyle.Render("  •  ") + sortStyle.Render("sort: "+m.sortMode.label())
+	title := titleStyle.Render("⚡ tmux sessions "+count) + helpStyle.Render("  •  ") + sortStyle.Render("Sort: "+m.sortMode.label())
+	minusStyle, plusStyle := helpStyle, helpStyle
+	if m.mode == modeList && m.splitHover == 1 && m.listPercent > 20 {
+		minusStyle = helpKeyStyle.Reverse(true)
+	} else if m.mode == modeList && m.splitHover == 2 && m.listPercent < 80 {
+		plusStyle = helpKeyStyle.Reverse(true)
+	}
+	title += helpStyle.Render("  •  Split: ") + minusStyle.Render("[-]") + helpStyle.Render(fmt.Sprintf(" %d%% ", m.listPercent)) + plusStyle.Render("[+]")
 
 	help := renderHelp()
+	if m.stateErr != nil {
+		help = errorStyle.Render(m.stateErr.Error())
+	}
 
 	var extraBar string
 	if m.mode == modeFilter {
 		extraBar = m.filterMod.View()
 	} else if m.filterText != "" {
-		extraBar = helpStyle.Render(fmt.Sprintf("filter: %s (esc clear)", m.filterText))
+		extraBar = helpStyle.Render(fmt.Sprintf("Filter: %s (esc Clear)", m.filterText))
 	}
 
-	// Chrome: title(1+margin1) + help(1) + extraBar(0 or 1)
-	chrome := 3
+	// Chrome: title(1) + help(1) + extraBar(0 or 1)
+	chrome := 2
 	if extraBar != "" {
 		chrome++
 	}
@@ -622,7 +703,7 @@ func (m Model) viewMain() string {
 	}
 
 	// Layout: list on left, preview on right
-	listWidth := m.width * listWidthPercent / listWidthDenom
+	listWidth := m.width * m.listPercent / 100
 	previewWidth := m.width - listWidth
 
 	// Render both panels (each returns exactly panelHeight lines)

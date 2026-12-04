@@ -59,22 +59,16 @@ var (
 )
 
 // FindClaudeSession locates a Claude Code session file for a given tmux pane PID.
-// It scans child processes to find the Claude PID, then reads its session file.
+// It checks the pane process and its children for a Claude session file.
 func FindClaudeSession(panePID int) (sessionID string, cwd string, err error) {
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return "", "", err
 	}
 
-	// Get child PIDs of the pane shell
-	out, err := runner.Output("pgrep", "-P", fmt.Sprintf("%d", panePID))
-	if err != nil {
-		return "", "", fmt.Errorf("no child processes for pane %d", panePID)
-	}
-
 	sessDir := filepath.Join(home, claudeDir, sessionsDir)
 
-	for _, pidStr := range strings.Fields(string(out)) {
+	for _, pidStr := range append([]string{fmt.Sprint(panePID)}, findChildPIDs(panePID)...) {
 		path := filepath.Join(sessDir, pidStr+".json")
 		data, err := os.ReadFile(path)
 		if err != nil {

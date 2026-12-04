@@ -1,9 +1,9 @@
 package ui
 
 import (
+	"github.com/Stillmake/mux/tmux"
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
-	"github.com/Stillmake/mux/tmux"
 )
 
 type renameModel struct {
@@ -58,7 +58,7 @@ func (m renameModel) Update(msg tea.Msg) (renameModel, tea.Cmd) {
 func (m renameModel) View() string {
 	s := inputLabelStyle.Render("Rename Session") + "\n\n"
 	s += inputLabelStyle.Render("Name: ") + m.input.View() + "\n\n"
-	s += helpStyle.Render("enter confirm • esc cancel")
+	s += helpStyle.Render("enter Confirm • esc Cancel")
 
 	if m.err != nil {
 		s += "\n" + errorStyle.Render(m.err.Error())
