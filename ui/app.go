@@ -78,6 +78,7 @@ type Model struct {
 	monitoredSession string // session currently targeted by controlMonitor
 	sortMode         sortMode
 	sortHovered      bool
+	quitHovered      bool
 	splitHover       int
 	listPercent      int
 	previewHover     int
@@ -232,6 +233,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.sortHovered = false
 		m.splitHover = 0
 	}
+	if m.mode == modeCreate || m.mode == modeRename {
+		m.quitHovered = false
+	}
 	if m.mode != modeList && m.mode != modeConfirmKill {
 		m.previewHover = 0
 	}
@@ -240,6 +244,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.width = msg.Width
 		m.height = msg.Height
 		m.sortHovered = false
+		m.quitHovered = false
 		m.splitHover = 0
 		m.previewHover = 0
 		return m, nil
@@ -347,6 +352,14 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, m.loadSessions()
 		}
 		return m, nil
+	}
+
+	if mouse, ok := msg.(tea.MouseMsg); ok && m.mode != modeCreate && m.mode != modeRename {
+		quitWidth := lipgloss.Width("⏻ Quit")
+		m.quitHovered = m.width > quitWidth && mouse.Y == 0 && mouse.X >= m.width-quitWidth && mouse.X < m.width
+		if m.quitHovered && mouse.Button == tea.MouseButtonLeft && mouse.Action == tea.MouseActionPress {
+			return m, tea.Quit
+		}
 	}
 
 	if mouse, ok := msg.(tea.MouseMsg); ok && (m.mode == modeList || m.mode == modeConfirmKill) {
@@ -677,6 +690,15 @@ func (m Model) viewMain() string {
 		plusStyle = helpKeyStyle.Reverse(true)
 	}
 	title += helpStyle.Render("  •  Split: ") + minusStyle.Render("[-]") + helpStyle.Render(fmt.Sprintf(" %d%% ", m.listPercent)) + plusStyle.Render("[+]")
+	if quitWidth := lipgloss.Width("⏻ Quit"); m.width > quitWidth {
+		quitStyle := helpKeyStyle
+		if m.quitHovered {
+			quitStyle = quitStyle.Reverse(true)
+		}
+		title = padOrTruncate(title, m.width-quitWidth-1) + " " + quitStyle.Render("⏻ Quit")
+	} else {
+		title = padOrTruncate(title, m.width)
+	}
 
 	help := renderHelp()
 	if m.stateErr != nil {
