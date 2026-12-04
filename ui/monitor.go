@@ -79,7 +79,7 @@ func (m *controlMonitor) selectSessionLocked(target string) {
 	go func() {
 		defer close(m.done)
 		for ctx.Err() == nil {
-			args := []string{"-C", "attach-session", "-r", "-t", "=" + target}
+			args := []string{"-C", "attach-session", "-f", "ignore-size", "-t", "=" + target}
 			if socket, _, ok := strings.Cut(os.Getenv("TMUX"), ","); ok && socket != "" {
 				args = append([]string{"-S", socket}, args...)
 			}
