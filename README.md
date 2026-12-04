@@ -39,10 +39,8 @@ For Claude Code sessions, mux reads session logs to display real-time token usag
 ### Popup overlay
 Press one key to summon mux on top of whatever you're doing — even mid-conversation with an AI CLI. Pick a session and you're there.
 
-![Popup mode](assets/popup.gif)
-
-### Vim-style navigation
-`j`/`k` to browse, `/` to filter, `Enter` to attach. No mouse needed.
+### Keyboard and mouse controls
+Use `j`/`k` to browse, `/` to filter, `s` to sort, and `-`/`+` to resize the list. The sort and split controls also work with the mouse. Close a session from the preview or with `x`.
 
 ## Quick Start
 
@@ -130,7 +128,7 @@ Show AI session icons in your tmux status bar without opening the TUI:
 set -g status-right '#(mux status)'
 ```
 
-This runs `mux status` which outputs a compact summary like `✦ ◈` when AI sessions are active.
+This runs `mux status` which outputs a compact summary like `Claude Codex` when AI sessions are active.
 
 ### Works with skimd
 
@@ -138,8 +136,6 @@ Pair with [skimd](https://github.com/lunemis/skimd) to review AI-generated markd
 
 - `prefix+m` → **mux** — switch sessions
 - `prefix+v` → **skimd** — skim documents
-
-![mux + skimd workflow](assets/workflow.gif)
 
 ### Keybindings
 
@@ -167,6 +163,8 @@ The selected sort order and panel split are saved in `$XDG_STATE_HOME/mux/state.
 ## Contributing
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for guidelines.
+
+To regenerate the demo GIF and screenshot from your current tmux sessions, install VHS, ttyd, ffmpeg, and Chrome or Chromium, then run `scripts/record-demo.sh`. The recording may include session names, paths, and terminal output. It uses a temporary state directory so it does not change your saved sort or split settings.
 
 ## License
 

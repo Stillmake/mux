@@ -1,34 +1,43 @@
-# VHS demo tape for mux
-# Install VHS: https://github.com/charmbracelet/vhs
-# Run: vhs demo.tape
+# Record with scripts/record-demo.sh using the current tmux sessions.
 
 Output assets/demo.gif
 
-Set FontSize 14
-Set Width 1200
-Set Height 600
+Set FontSize 15
+Set Width 1400
+Set Height 800
+Set Framerate 20
 Set Theme "Catppuccin Mocha"
 
 Type "mux"
 Enter
-Sleep 2s
+Sleep 3s
+Screenshot assets/screenshot.png
 
-# Navigate sessions
+# Browse sessions and change the sort order.
 Down
-Sleep 500ms
+Sleep 1s
 Down
-Sleep 500ms
-Up
+Sleep 1s
+Type "s"
 Sleep 1s
 
-# Filter
+# Adjust the width of the session list.
+Type "+"
+Sleep 500ms
+Type "+"
+Sleep 1s
+Type "-"
+Sleep 1s
+
+# Filter sessions, then return to the full list.
 Type "/"
 Sleep 300ms
-Type "dev"
+Type "library"
+Sleep 2s
+Escape
 Sleep 1s
 Escape
-Sleep 500ms
+Sleep 1s
 
-# Quit
 Type "q"
 Sleep 500ms
